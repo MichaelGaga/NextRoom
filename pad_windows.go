@@ -164,7 +164,9 @@ type vigemPad struct {
 	gone   chan struct{}
 	mu     sync.Mutex
 	last   padReport
+	owed   bool // the driver hasn't taken the last one yet
 	slow   bool // Windows is still setting it up, which can take a while the first time
+	again  chan struct{}
 }
 
 func (v *vigem) plug(rumble func(large, small byte)) (madePad, error) {
@@ -174,52 +176,83 @@ func (v *vigem) plug(rumble func(large, small byte)) (madePad, error) {
 		if _, err = v.ask(vigemPlug, words(n, 0, 0, 0, 0, 0x5E, 0x04, 0x8E, 0x02), 0, 5000); err != nil {
 			continue
 		}
-		p := &vigemPad{v: v, serial: n, gone: make(chan struct{})}
+		p := &vigemPad{v: v, serial: n, gone: make(chan struct{}), again: make(chan struct{}, 1)}
 		// Asked only once for each: the driver doesn't survive being asked again. It gives
 		// Windows a second, which isn't enough the first time a controller is ever plugged in.
 		// Older drivers don't know the question.
 		_, err = v.ask(vigemWait, words(n), 0, 8000)
 		if err == windows.ERROR_IO_DEVICE {
 			p.slow = true
-			go p.settle()
 		} else if err != nil && err != windows.ERROR_INVALID_PARAMETER {
 			v.ask(vigemUnplug, words(n), 0, 3000)
 			return nil, err
 		}
+		go p.feed()
 		go p.listen(rumble)
 		return p, nil
 	}
 	return nil, err
 }
 
+// send hands over what is pressed now. The driver takes it only when Windows is about to ask
+// the controller, some hundred times a second, and forgets it otherwise, so feed tries again.
 func (p *vigemPad) send(r padReport) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.last = r
-	_, err := p.v.ask(vigemReport, words(p.serial, r[:]...), 0, 2000)
-	if p.slow {
-		return nil
-	}
-	return err
+	return p.try()
 }
 
-// settle keeps telling a controller that Windows is still setting up what is pressed.
-func (p *vigemPad) settle() {
-	for i := 0; ; i++ {
+func (p *vigemPad) try() error {
+	_, err := p.v.ask(vigemReport, words(p.serial, p.last[:]...), 0, 2000)
+	p.owed = err != nil
+	if p.owed {
+		select {
+		case p.again <- struct{}{}:
+		default:
+		}
+	}
+	switch err {
+	case windows.ERROR_ACCESS_DENIED, windows.ERROR_DEV_NOT_EXIST, windows.ERROR_INVALID_HANDLE, errPadTimeout:
+		if !p.slow {
+			return err
+		}
+	}
+	return nil
+}
+
+func (p *vigemPad) feed() {
+	start := time.Now()
+	for {
 		select {
 		case <-p.gone:
 			return
 		case <-p.v.stop:
 			return
-		case <-time.After(250 * time.Millisecond):
+		case <-p.again:
 		}
-		p.mu.Lock()
-		p.v.ask(vigemReport, words(p.serial, p.last[:]...), 0, 2000)
-		p.slow = i < 240 // a minute
-		done := !p.slow
-		p.mu.Unlock()
-		if done {
-			return
+		wait := time.Millisecond
+		for n := 0; ; n++ {
+			if n > 100 {
+				wait = 50 * time.Millisecond // nobody is asking
+			}
+			select {
+			case <-p.gone:
+				return
+			case <-p.v.stop:
+				return
+			case <-time.After(wait):
+			}
+			p.mu.Lock()
+			if p.owed {
+				p.try()
+			}
+			owed := p.owed
+			p.slow = p.slow && owed && time.Since(start) < time.Minute
+			p.mu.Unlock()
+			if !owed {
+				break
+			}
 		}
 	}
 }
