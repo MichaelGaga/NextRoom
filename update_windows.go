@@ -240,15 +240,15 @@ func (t *tray) restartAs(file string) error {
 	if err := swapRunning(me, file); err != nil {
 		run = file // it's somewhere this app can't write, so the new one runs from its own place
 	}
-	if err := begin(run, how); err != nil {
-		return err
+	if err = begin(run, how); err == nil {
+		time.Sleep(25 * time.Second) // it ends this one long before that
+		err = errors.New("the new version didn't start")
 	}
-	time.Sleep(25 * time.Second) // it ends this one long before that
 	if run == me {
 		os.Remove(me)
 		os.Rename(me+".old", me)
 	}
-	return errors.New("the new version didn't start")
+	return err
 }
 
 // swapRunning replaces a program that's running. Windows lets it be renamed, just not

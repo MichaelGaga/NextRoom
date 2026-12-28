@@ -2,7 +2,6 @@ package main
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"testing"
@@ -41,6 +40,9 @@ func TestRealDriver(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if b, _ := filepath.Glob(os.Getenv("SystemRoot") + `\INF\xusb22.inf`); len(b) == 0 {
+		t.Skip("plugged in, but this Windows comes without Microsoft's Xbox controller driver")
+	}
 	want := padReport{0x10, 0x10, 77, 88, 1, 2, 3, 4, 5, 6, 7, 8}
 	slot := -1
 	first := time.Now()
@@ -55,11 +57,6 @@ func TestRealDriver(t *testing.T) {
 		}
 	}
 	if slot < 0 {
-		if b, _ := filepath.Glob(os.Getenv("SystemRoot") + `\INF\xusb22.inf`); len(b) == 0 {
-			b, _ := exec.Command("pnputil", "/enum-devices", "/instanceid", `USB\VID_045E&PID_028E*`, "/drivers").CombinedOutput()
-			c, _ := exec.Command("powershell", "-NoProfile", "-Command", "Get-PnpDevice -PresentOnly | ? InstanceId -like '*VID_045E*' | fl *").CombinedOutput()
-			t.Skipf("this Windows comes without Microsoft's Xbox controller driver\n%s\n%s", b, c)
-		}
 		t.Fatal("Windows doesn't see the controller")
 	}
 	t.Log("Windows took", time.Since(first), "to set it up. Slow start:", p.(*vigemPad).settling())
