@@ -55,6 +55,8 @@ const (
 	mShare   = 'R' // 1 when the clipboard and files can be shared, 0 when not
 	mClip    = 'T' // what was just copied there
 	mOffer   = 'O' // files that were just copied there
+	mSounds  = 'B' // it can send its sound
+	mSound   = 'A' // on a sound connection: what it plays, or nothing when it goes quiet
 	mFiles   = 'L' // the answer to cFiles: 0, or 1 and why not
 	cName    = 'n' // this PC's name
 	cView    = 'v' // 0 mini, 1 full
@@ -74,6 +76,7 @@ const (
 	cPower   = 'p' // shut down
 	cClip    = 't' // put this on the clipboard there
 	cFiles   = 'f' // this connection is for files, see files.go
+	cSound   = 'h' // this connection is for sound, see sound.go
 )
 
 const infoSize = 16 + 64 // id, name

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 )
@@ -148,4 +150,55 @@ func TestRealService(t *testing.T) {
 		}
 	}
 	t.Log("installed in", filepath.Dir(installedExe()))
+}
+
+// Plays a tone on this computer and listens to its speakers, the way the two PCs do.
+func TestRealSound(t *testing.T) {
+	onlyReal(t)
+	quiet(`net.exe`, "start", "Audiosrv")
+	stop := make(chan struct{})
+	var mu sync.Mutex
+	var got []int16
+	trouble := make(chan error, 1)
+	go func() {
+		trouble <- listenHere(func(b []byte) {
+			mu.Lock()
+			for i := 0; i+3 < len(b); i += 4 {
+				got = append(got, int16(binary.LittleEndian.Uint16(b[i:])))
+			}
+			mu.Unlock()
+		}, stop)
+	}()
+	at := 0
+	go playHere(func(out []int16) {
+		b := tone(at, len(out)/2)
+		for i := range out {
+			out[i] = int16(binary.LittleEndian.Uint16(b[2*i:]))
+		}
+		at += len(out) / 2
+	}, stop)
+	select {
+	case err := <-trouble:
+		b, _ := os.ReadFile(logFile())
+		if err == errNoSound {
+			t.Skip("this computer has nothing to play sound on. ", string(b))
+		}
+		t.Fatal(err, string(b))
+	case <-time.After(5 * time.Second):
+	}
+	close(stop)
+	mu.Lock()
+	defer mu.Unlock()
+	ups, last := 0, int16(0)
+	for _, x := range got {
+		if last < 0 && x >= 0 {
+			ups++
+		}
+		last = x
+	}
+	secs := float64(len(got)) / soundRate
+	t.Logf("%.1f seconds heard, %.1f Hz", secs, float64(ups)/max(secs, 0.1))
+	if hz := float64(ups) / max(secs, 0.1); secs < 3 || hz < 430 || hz > 450 {
+		t.Error("that isn't what was played")
+	}
 }

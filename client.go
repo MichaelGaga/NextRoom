@@ -12,7 +12,7 @@ import (
 )
 
 // A push to GitHub that raises this becomes a release, and every PC updates to it.
-var version = "1.0"
+var version = "1.1"
 
 // device is one of the PCs this one controls: its live picture and where things stand.
 type device struct {
@@ -24,6 +24,7 @@ type device struct {
 	Password string
 	secret   string // a saved password that couldn't be read back
 	Keep     bool   // remembered on this PC
+	Quiet    bool   // the person doesn't want to hear it
 
 	full    bool
 	live    bool
@@ -59,6 +60,9 @@ type device struct {
 	screen  screenState // what it says about that; empty if it's too old to
 	darkAt  time.Time   // when we last asked
 	pad     padState    // whether controllers can work there
+	sounds  bool        // it can send its sound
+	deaf    string      // why there's none to hear
+	pool    *pool       // what's on its way to the speakers here
 	views   int         // how often its picture has opened or closed
 	shake   [][3]byte   // motors to run here, for the one reading the controllers
 	again   time.Time   // when it was told to restart
@@ -196,7 +200,7 @@ func (d *device) run() {
 			d.guest, d.share, d.clipSeq, d.offer = false, false, 0, nil
 			d.awake()
 			d.unwoken, d.again, d.screen = false, time.Time{}, screenState{}
-			d.pad, d.shake = padState{}, nil
+			d.pad, d.shake, d.sounds, d.deaf = padState{}, nil, false, ""
 			if i := hex.EncodeToString(l.id); d.ID != i || d.Name != l.name {
 				d.ID, d.Name, news = i, l.name, true
 			}
@@ -329,6 +333,8 @@ func (d *device) listen(l *link, q *queue) (stopped bool) {
 			if s, ok := readPadState(b); ok {
 				d.pad, tell = s, true
 			}
+		case k == mSounds:
+			d.sounds, tell = true, true
 		case k == mRumble && len(b) == 3:
 			if len(d.shake) < 64 {
 				d.shake = append(d.shake, [3]byte(b))
@@ -491,6 +497,9 @@ func (d *device) report(now time.Time) string {
 	}
 	s := fmt.Sprintf("Next Room %s, %s\r\nScreen %d x %d, %.0f pictures a second, %.1f Mbit/s, picture quality %d\r\nCopying the screen %d ms, packing %d ms, sending and drawing %d ms, network round trip %.1f ms\r\nPutting it on this window %.1f ms. The other PC copies its screen with: %s\r\n",
 		version, now.Format("2-Jan-2006 3:04 PM"), d.pic.w, d.pic.h, d.fps, d.mbit, d.quality, d.copy, d.pack, d.behind, d.delay, d.drawMS, how)
+	if d.pool != nil {
+		s += "Sound: " + d.pool.String() + "\r\n"
+	}
 	for _, n := range d.notes {
 		s += "Windows said: " + n + "\r\n"
 	}

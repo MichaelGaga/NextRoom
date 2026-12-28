@@ -188,11 +188,16 @@ func serve(l *link, from string) {
 		moveFiles(l, from)
 		return
 	}
+	if k == cSound {
+		playThere(l, from)
+		return
+	}
 	v := newVisit(l, from)
 	v.common(k, b)
 	tellWaking(v, "")
 	tellScreen([]*visit{v}, room.now())
 	tellPads([]*visit{v})
+	tellSound(v)
 	nowMu.Lock()
 	now = append(now, v)
 	if len(now) > maxVisits {

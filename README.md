@@ -8,6 +8,7 @@ One `NextRoom.exe` does both sides. Open it on each PC, press **Let this PC be c
 - Live mini windows of all your PCs, and one big picture you control
 - Files, copy and paste both ways
 - Screen off, Lock, Sleep, Wake, Restart and Shut down
+- Sound
 - Xbox controllers
 - Your own name for each PC
 - Updates itself

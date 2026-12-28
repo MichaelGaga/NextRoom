@@ -149,6 +149,7 @@ type pretendPC struct {
 	slow    time.Duration
 	place   place // for files
 	saw     func(v *visit, k byte, b []byte)
+	plays   microphone // what it's playing
 }
 
 func startPC(t testing.TB, ip, pw, name string, id byte, src func() source) *pretendPC {
@@ -222,7 +223,14 @@ func startPC(t testing.TB, ip, pw, name string, id byte, src func() source) *pre
 					l.c.Close()
 					return
 				}
+				if k == cSound && p.plays != nil {
+					sendSound(l, p.plays, func() bool { return true }, func(string) {})
+					return
+				}
 				v := newVisit(l, "x")
+				if p.plays != nil {
+					v.send(mSounds)
+				}
 				v.common(k, b)
 				if p.waker != nil {
 					b, _ := json.Marshal(p.waker)

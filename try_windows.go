@@ -20,6 +20,7 @@ func init() {
 		os.Exit(1)
 	}
 	pretendPads = filePads{}
+	listenFlow, listenFlags = 1, 0
 	go func() {
 		for {
 			time.Sleep(200 * time.Millisecond)

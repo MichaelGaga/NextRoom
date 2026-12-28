@@ -54,6 +54,21 @@ func TestDemo(t *testing.T) {
 		mac := fmt.Sprintf("02:00:00:00:00:%02x", 0x10+i)
 		p.waker = &waker{Macs: []string{mac}, Wired: n != "Garage PC", Card: "yes", Sleep: n != "Lounge laptop"}
 		pcs[mac] = p
+		p.plays = func(give func([]byte), stop <-chan struct{}) error {
+			if n == "Garage PC" {
+				return errNoSound
+			}
+			t := time.NewTicker(10 * time.Millisecond)
+			defer t.Stop()
+			for at := 0; ; at += 480 {
+				select {
+				case <-stop:
+					return nil
+				case <-t.C:
+					give(tone(at, 480))
+				}
+			}
+		}
 		if n == "Lounge laptop" {
 			p.says = saidNo
 		}

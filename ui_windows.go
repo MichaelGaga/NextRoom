@@ -116,6 +116,7 @@ const (
 	idRestart
 	idPower
 	idPad
+	idSound
 	idFresh
 	idUpdate
 	idSaveName
@@ -374,6 +375,7 @@ func (w *window) show(page string) {
 		w.button(idRestart, "Restart")
 		w.button(idPower, "Shut down")
 		w.button(idPad, "Controller")
+		w.button(idSound, w.soundLabel())
 		w.button(idShareA, "")
 		w.button(idShareB, "")
 		w.strip2.text, w.strip2.first, w.strip2.second = "", "", ""
@@ -484,7 +486,7 @@ func (w *window) layout() {
 		w.put(idLeave, W-s(146), s(9), s(134), s(42))
 		w.put(idCopy, W-s(288), s(9), s(132), s(42))
 		w.put(idSend, W-s(418), s(9), s(120), s(42))
-		for i, id := range []int{idDark, idLock, idNap, idRestart, idPower, idPad} {
+		for i, id := range []int{idSound, idDark, idLock, idNap, idRestart, idPower, idPad} {
 			w.put(id, s(12)+i*s(controlWide+10), s(60), s(controlWide), s(38))
 		}
 		show := func(id int, label string, right int) int {
@@ -520,7 +522,7 @@ func (w *window) layout() {
 
 const (
 	barHeight   = 108 // two rows: this window, then that PC
-	controlWide = 112
+	controlWide = 96
 	stripHeight = 58
 )
 
@@ -702,10 +704,13 @@ func (w *window) paintBig(dc uintptr, W, H int) {
 	w.text(dc, line, s(126), s(32), W-s(558), 14, 400, ink, 0x8020)
 	t := d.screenLine()
 	if t == "" {
+		t = d.deaf
+	}
+	if t == "" {
 		t = d.padLine(int(w.padsHere.Load()))
 	}
 	if t != "" {
-		x := s(12) + 6*s(controlWide+10) + s(4)
+		x := s(12) + 7*s(controlWide+10) + s(4)
 		w.text(dc, t, x, s(62), W-x-s(12), 13, 600, ink, 0)
 	}
 	if f := w.foot(); f > 0 {
@@ -1096,6 +1101,12 @@ func (w *window) press(id int) {
 		w.tellControls()
 	case idPad:
 		w.askPads(w.big)
+	case idSound:
+		if !w.big.flipSound() {
+			w.tooOld(w.big)
+		}
+		pSetFocus.Call(w.hwnd)
+		w.tellControls()
 	case idRestart, idPower:
 		w.restart(w.big, id == idRestart)
 	case idLock:
@@ -1902,6 +1913,7 @@ func openApp(start string) {
 		diskSpace = freeSpace
 		go tidyUp(os.TempDir())
 		win.readPads()
+		win.hear()
 		win.tray = startTray()
 		trayWin = win.tray.w
 		win.tray.keepUp()
@@ -2201,9 +2213,18 @@ func (w *window) darkLabel() string {
 	return "Screen off"
 }
 
+func (w *window) soundLabel() string {
+	w.big.mu.Lock()
+	defer w.big.mu.Unlock()
+	if w.big.Quiet {
+		return "Unmute"
+	}
+	return "Mute"
+}
+
 // tellControls brings the buttons for that PC up to date.
 func (w *window) tellControls() {
-	for id, l := range map[int]string{idNap: w.napLabel(), idDark: w.darkLabel()} {
+	for id, l := range map[int]string{idNap: w.napLabel(), idDark: w.darkLabel(), idSound: w.soundLabel()} {
 		if l != w.labels[id] {
 			w.labels[id] = l
 			pSetWindowText.Call(w.kids[id], u(l))
@@ -2232,6 +2253,10 @@ func (w *window) readPads() {
 		pInvalidate.Call(w.hwnd, 0, 0)
 	}}
 	go p.run()
+}
+
+func (w *window) hear() {
+	go (&ears{who: w.bigNow.Load, speak: playHere}).run()
 }
 
 func (w *window) askPads(d *device) {
