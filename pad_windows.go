@@ -162,6 +162,9 @@ type vigemPad struct {
 	v      *vigem
 	serial uint32
 	gone   chan struct{}
+	mu     sync.Mutex
+	last   padReport
+	slow   bool // Windows is still setting it up, which can take a while the first time
 }
 
 func (v *vigem) plug(rumble func(large, small byte)) (madePad, error) {
@@ -171,8 +174,15 @@ func (v *vigem) plug(rumble func(large, small byte)) (madePad, error) {
 		if _, err = v.ask(vigemPlug, words(n, 0, 0, 0, 0, 0x5E, 0x04, 0x8E, 0x02), 0, 5000); err != nil {
 			continue
 		}
-		p := &vigemPad{v, n, make(chan struct{})}
-		if _, err = v.ask(vigemWait, words(n), 0, 8000); err != nil && err != windows.ERROR_INVALID_PARAMETER { // older drivers don't know this one
+		p := &vigemPad{v: v, serial: n, gone: make(chan struct{})}
+		// Asked only once for each: the driver doesn't survive being asked again. It gives
+		// Windows a second, which isn't enough the first time a controller is ever plugged in.
+		// Older drivers don't know the question.
+		_, err = v.ask(vigemWait, words(n), 0, 8000)
+		if err == windows.ERROR_IO_DEVICE {
+			p.slow = true
+			go p.settle()
+		} else if err != nil && err != windows.ERROR_INVALID_PARAMETER {
 			v.ask(vigemUnplug, words(n), 0, 3000)
 			return nil, err
 		}
@@ -183,8 +193,41 @@ func (v *vigem) plug(rumble func(large, small byte)) (madePad, error) {
 }
 
 func (p *vigemPad) send(r padReport) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.last = r
 	_, err := p.v.ask(vigemReport, words(p.serial, r[:]...), 0, 2000)
+	if p.slow {
+		return nil
+	}
 	return err
+}
+
+// settle keeps telling a controller that Windows is still setting up what is pressed.
+func (p *vigemPad) settle() {
+	for i := 0; ; i++ {
+		select {
+		case <-p.gone:
+			return
+		case <-p.v.stop:
+			return
+		case <-time.After(250 * time.Millisecond):
+		}
+		p.mu.Lock()
+		p.v.ask(vigemReport, words(p.serial, p.last[:]...), 0, 2000)
+		p.slow = i < 240 // a minute
+		done := !p.slow
+		p.mu.Unlock()
+		if done {
+			return
+		}
+	}
+}
+
+func (p *vigemPad) settling() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.slow
 }
 
 func (p *vigemPad) unplug() {
@@ -204,7 +247,11 @@ func (p *vigemPad) listen(rumble func(large, small byte)) {
 		default:
 		}
 		if err != nil {
-			return
+			if !p.settling() {
+				return
+			}
+			time.Sleep(250 * time.Millisecond)
+			continue
 		}
 		rumble(b[8], b[9])
 	}

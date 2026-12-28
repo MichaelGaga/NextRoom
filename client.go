@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"strings"
 	"sync"
 	"time"
 )
@@ -17,7 +18,8 @@ var version = "1.0"
 type device struct {
 	mu       sync.Mutex
 	Addr     string
-	Name     string
+	Name     string // what it calls itself
+	Alias    string // what the person here calls it
 	ID       string
 	Password string
 	secret   string // a saved password that couldn't be read back
@@ -82,10 +84,28 @@ func newDevice(addr, pw string) *device {
 }
 
 func (d *device) label() string {
+	if d.Alias != "" {
+		return d.Alias
+	}
 	if d.Name != "" {
 		return d.Name
 	}
 	return d.Addr
+}
+
+// call gives it the person's own name for it. Nothing, or the name it has itself, takes that away.
+func (d *device) call(name string) {
+	name = cleanName([]byte(name))
+	if r := []rune(name); len(r) > 40 {
+		name = strings.TrimSpace(string(r[:40]))
+	}
+	d.mu.Lock()
+	if name == d.Name {
+		name = ""
+	}
+	d.Alias = name
+	d.mu.Unlock()
+	d.changed()
 }
 
 func (d *device) poke() {

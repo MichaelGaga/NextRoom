@@ -15,6 +15,7 @@ import (
 // can read it back.
 type savedPC struct {
 	Name, Addr, ID, Secret string
+	Alias                  string `json:",omitempty"`
 	Waker                  waker
 	Asleep                 bool `json:",omitempty"`
 }
@@ -63,7 +64,7 @@ func loadSaved() []*device {
 	for _, p := range list {
 		pw, err := unscramble(p.Secret)
 		d := newDevice(p.Addr, pw)
-		d.Name, d.ID, d.Keep, d.waker, d.asleep = p.Name, p.ID, true, p.Waker, p.Asleep
+		d.Name, d.Alias, d.ID, d.Keep, d.waker, d.asleep = p.Name, p.Alias, p.ID, true, p.Waker, p.Asleep
 		if d.asleep {
 			resting.Store(d.Addr, true)
 		}
@@ -84,7 +85,7 @@ func save(ds []*device) error {
 	list := []savedPC{}
 	for _, d := range ds {
 		d.mu.Lock()
-		p, pw, keep := savedPC{d.Name, d.Addr, d.ID, d.secret, d.waker, d.asleep}, d.Password, d.Keep && !d.closed
+		p, pw, keep := savedPC{d.Name, d.Addr, d.ID, d.secret, d.Alias, d.waker, d.asleep}, d.Password, d.Keep && !d.closed
 		d.mu.Unlock()
 		if !keep || pw == "" && p.Secret == "" {
 			continue

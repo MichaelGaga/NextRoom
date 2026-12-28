@@ -116,3 +116,31 @@ func TestLocalOnly(t *testing.T) {
 		}
 	}
 }
+
+func TestOwnNames(t *testing.T) {
+	d := newDevice("10.0.0.5", "x")
+	changed := 0
+	d.changed = func() { changed++ }
+	is := func(what, want string) {
+		t.Helper()
+		if d.label() != want {
+			t.Error(what, d.label(), want)
+		}
+	}
+	is("nothing yet", "10.0.0.5")
+	d.Name = "DESKTOP-4F2K"
+	is("its own", "DESKTOP-4F2K")
+	d.call("  Lounge PC\n")
+	is("given", "Lounge PC")
+	d.call("DESKTOP-4F2K")
+	if d.Alias != "" {
+		t.Error("its own name isn't another name")
+	}
+	d.call(strings.Repeat("é", 60))
+	is("long", strings.Repeat("é", 40))
+	d.call("")
+	is("taken away", "DESKTOP-4F2K")
+	if changed != 4 {
+		t.Error("not saved each time", changed)
+	}
+}

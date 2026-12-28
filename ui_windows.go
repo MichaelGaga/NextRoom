@@ -118,6 +118,9 @@ const (
 	idPad
 	idFresh
 	idUpdate
+	idSaveName
+	idOwnName
+	idNewName
 
 	idFound   = 200  // and up: PCs found on the network
 	idCard    = 1000 // and up: one of each per PC
@@ -125,6 +128,7 @@ const (
 	idForget  = 1200
 	idSide    = 1300
 	idTakeOff = 1400
+	idRename  = 1500
 	maxPCs    = 24
 	maxFound  = 6
 )
@@ -177,6 +181,7 @@ type window struct {
 	bigNow   atomic.Pointer[device] // the same, for the one reading the controllers
 	trying   *device                // just typed in, not yet known to work
 	editing  *device                // getting a new password
+	naming   *device                // getting another name
 	seen     []found
 	looking  bool
 	padsHere atomic.Int32 // Xbox controllers plugged into this PC
@@ -314,10 +319,22 @@ func (w *window) show(page string) {
 			w.button(idCard+i, d.label())
 			w.button(idSwitch+i, label)
 			w.button(idForget+i, "Forget")
+			w.button(idRename+i, "Rename")
 		}
 		w.button(idAdd, "Add a PC")
 		w.button(idHost, "Let this PC be controlled")
 		w.optionKids()
+	case "name":
+		w.naming.mu.Lock()
+		name := w.naming.label()
+		w.naming.mu.Unlock()
+		w.kid(idNewName, "EDIT", name, 0x800080, 24, 600)
+		pSendMessage.Call(w.kids[idNewName], 0xC5, 40, 0) // no longer than this
+		w.button(idSaveName, "Save")
+		w.button(idOwnName, "Use its own name")
+		w.button(idBack, "Back")
+		pSetFocus.Call(w.kids[idNewName])
+		pSendMessage.Call(w.kids[idNewName], 0xB1, 0, ^uintptr(0)) // all of it picked, ready to type over
 	case "add":
 		addr, pw := "", ""
 		if d := w.editing; d != nil {
@@ -441,7 +458,13 @@ func (w *window) layout() {
 			half := (cw - s(8)) / 2
 			w.put(idSwitch+i, x, y+ch+s(56), half, s(42))
 			w.put(idForget+i, x+cw-half, y+ch+s(56), half, s(42))
+			w.put(idRename+i, x+cw-s(76), y+ch+s(8), s(76), s(40))
 		}
+	case "name":
+		w.put(idNewName, s(52), s(158), s(560), s(38))
+		w.put(idSaveName, s(28), s(236), s(150), s(52))
+		w.put(idOwnName, s(194), s(236), s(220), s(52))
+		w.put(idBack, s(430), s(236), s(110), s(52))
 	case "add":
 		l := s(420)
 		w.put(idSearch, l-s(142), s(104), s(142), s(42))
@@ -616,9 +639,20 @@ func (w *window) paint(dc uintptr, W, H int) {
 				line = t
 			}
 			d.mu.Unlock()
-			w.text(dc, name, x, y+ch+s(5), cw, 18, 700, ink, 0x8020)
-			w.text(dc, line, x, y+ch+s(29), cw, 14, 400, ink, 0x8020)
+			w.text(dc, name, x, y+ch+s(5), cw-s(84), 18, 700, ink, 0x8020)
+			w.text(dc, line, x, y+ch+s(29), cw-s(84), 14, 400, ink, 0x8020)
 		}
+	case w.page == "name":
+		fill(dc, 0, 0, W, H, blue)
+		w.naming.mu.Lock()
+		own := w.naming.Name
+		if own == "" {
+			own = w.naming.Addr
+		}
+		w.naming.mu.Unlock()
+		w.text(dc, "What do you want to call it?", s(28), s(26), W-s(56), 34, 700, ink, 0)
+		w.text(dc, "It calls itself "+own+". The new name only shows on this PC.", s(28), s(84), W-s(56), 17, 400, ink, 0)
+		fill(dc, s(28), s(128), s(608), s(88), white)
 	case w.page == "add":
 		fill(dc, 0, 0, W, H, blue)
 		l := s(420)
@@ -877,6 +911,10 @@ func (w *window) drawButton(d *drawItem) {
 
 func (w *window) press(id int) {
 	switch {
+	case id >= idRename && id < idRename+len(w.pcs):
+		w.naming = w.pcs[id-idRename]
+		w.show("name")
+		return
 	case id >= idTakeOff && id < idTakeOff+len(w.list):
 		w.takeOff(w.list[id-idTakeOff])
 		return
@@ -985,6 +1023,13 @@ func (w *window) press(id int) {
 		look.at = time.Time{}
 		look.Unlock()
 		w.search()
+	case idSaveName, idOwnName:
+		name := w.value(idNewName)
+		if id == idOwnName {
+			name = ""
+		}
+		w.naming.call(name)
+		w.show("wall")
 	case idBack:
 		w.editing, w.trying = nil, nil
 		if len(w.pcs) == 0 {
@@ -1553,6 +1598,12 @@ func (w *window) handle(msg uint32, wp, lp uintptr) (uintptr, bool) {
 			if id == 1 && w.page == "add" { // Enter
 				id = idConnect
 			}
+			if id == 1 && w.page == "name" {
+				id = idSaveName
+			}
+			if id == 2 && w.page == "name" { // Escape
+				id = idBack
+			}
 			if id >= idHost {
 				w.press(id)
 			}
@@ -1889,6 +1940,9 @@ func unique(ds []*device) []*device {
 	last := map[string]*device{}
 	for _, d := range ds {
 		if d.ID != "" {
+			if was := last[d.ID]; was != nil && d.Alias == "" {
+				d.Alias = was.Alias // added again, so it keeps the name they gave it
+			}
 			last[d.ID] = d
 		}
 	}

@@ -42,7 +42,8 @@ func TestRealDriver(t *testing.T) {
 	}
 	want := padReport{0x10, 0x10, 77, 88, 1, 2, 3, 4, 5, 6, 7, 8}
 	slot := -1
-	for end := time.Now().Add(15 * time.Second); slot < 0 && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+	first := time.Now()
+	for end := first.Add(60 * time.Second); slot < 0 && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		if err := p.send(want); err != nil {
 			t.Fatal(err)
 		}
@@ -55,6 +56,7 @@ func TestRealDriver(t *testing.T) {
 	if slot < 0 {
 		t.Fatal("Windows doesn't see the controller")
 	}
+	t.Log("Windows took", time.Since(first), "to set it up. Slow start:", p.(*vigemPad).settling())
 	start := time.Now()
 	n := 0
 	for ; n < 200; n++ { // how quickly a button gets through
