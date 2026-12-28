@@ -333,6 +333,7 @@ func (w *window) show(page string) {
 		w.button(idSaveName, "Save")
 		w.button(idOwnName, "Use its own name")
 		w.button(idBack, "Back")
+		w.put(idNewName, 0, 0, w.s(560), w.s(38)) // wide before the text is picked, or it scrolls out of sight
 		pSetFocus.Call(w.kids[idNewName])
 		pSendMessage.Call(w.kids[idNewName], 0xB1, 0, ^uintptr(0)) // all of it picked, ready to type over
 	case "add":
@@ -884,7 +885,7 @@ func (w *window) drawButton(d *drawItem) {
 		h := w.text(d.DC, title, s(36), H/2-s(60), W-s(72), 34, 700, ink, 0)
 		w.text(d.DC, sub, s(36), H/2-s(50)+h, W-s(72), 17, 400, ink, 0)
 	default:
-		solid := d.ID == idAdd || d.ID == idUpdate || d.ID == idConnect || d.ID == idDone || d.ID == idAgain || d.ID == idLeave || d.ID == idStop || d.ID == idAsk || d.ID == idAllow || d.ID == idShareA
+		solid := d.ID == idAdd || d.ID == idUpdate || d.ID == idSaveName || d.ID == idConnect || d.ID == idDone || d.ID == idAgain || d.ID == idLeave || d.ID == idStop || d.ID == idAsk || d.ID == idAllow || d.ID == idShareA
 		bg := white
 		fill(d.DC, 0, 0, W, H, ink)
 		if !solid {

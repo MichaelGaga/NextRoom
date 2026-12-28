@@ -1,1 +1,3 @@
 - Next Room now updates itself. The PCs you control update while nobody is using them.
+- Give each PC your own name with **Rename** in Your PCs.
+- Controllers now start properly the first time a PC sees one.
