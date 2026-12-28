@@ -1,0 +1,4 @@
+out/
+*.syso
+*.test
+*.exe
