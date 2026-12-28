@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"runtime"
 	"time"
 	"unsafe"
@@ -53,7 +54,7 @@ type speakers struct {
 
 func (s *speakers) current() (dev com, id string, err error) {
 	if hr := s.all.call(4, s.flow, 0, uintptr(unsafe.Pointer(&dev.p))); bad(hr) {
-		return com{}, "", failed{"the speakers", hr}
+		return com{}, "", failed{"looking for speakers", hr}
 	}
 	var name *uint16
 	if hr := dev.call(5, uintptr(unsafe.Pointer(&name))); !bad(hr) && name != nil {
@@ -83,7 +84,7 @@ func openSpeakers(flow, flags uintptr, ms int, service *windows.GUID) (s *speake
 		}
 	}()
 	if r, _, _ := pCoCreate.Call(uintptr(unsafe.Pointer(&clsEnumerator)), 0, 0x17, uintptr(unsafe.Pointer(&iidEnumerator)), uintptr(unsafe.Pointer(&s.all.p))); bad(uint32(r)) {
-		return s, failed{"sound", uint32(r)}
+		return s, failed{"starting", uint32(r)}
 	}
 	if s.dev, s.id, err = s.current(); err != nil {
 		return s, err
@@ -220,12 +221,15 @@ func listenOn(give func([]byte), stop <-chan struct{}) error {
 	s, err := openSpeakers(listenFlow, listenFlags, 200, &iidCapture)
 	if err != nil {
 		logf("sound: %v", err)
+		if f, ok := err.(failed); ok && f.hr != 0x80070490 { // there are some, so it's something else
+			return fmt.Errorf("No sound: Windows there says %08X while %s.", f.hr, f.what)
+		}
 		return errNoSound
 	}
 	defer s.close()
 	if hr := s.client.call(10); bad(hr) {
 		logf("sound: starting: %08X", hr)
-		return errNoSound
+		return fmt.Errorf("No sound: Windows there says %08X while starting.", hr)
 	}
 	give(nil) // it works
 	var all []byte
