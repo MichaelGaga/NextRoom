@@ -297,7 +297,9 @@ func wipe(m *mgr.Mgr, name, rule, dir, exe string) error {
 	quiet("netsh.exe", "advfirewall", "firewall", "delete", "rule", "name="+rule)
 	for i := 0; i < 20; i++ {
 		os.RemoveAll(filepath.Join(dir, "private"))
-		os.Remove(filepath.Join(dir, exe))
+		for _, more := range []string{"", ".old", ".new"} {
+			os.Remove(filepath.Join(dir, exe+more))
+		}
 		os.Remove(dir)
 		if _, err := os.Stat(dir); os.IsNotExist(err) {
 			return nil

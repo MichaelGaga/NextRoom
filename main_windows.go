@@ -20,6 +20,10 @@ func main() {
 		if err := svc.Run(svcName, service{}); err != nil {
 			logf("service: %v", err)
 		}
+	case "--update":
+		if err := updateService(); err != nil {
+			logf("update: %v", err)
+		}
 	case "--agent":
 		agent()
 	case "--clip":

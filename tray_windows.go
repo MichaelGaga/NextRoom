@@ -3,10 +3,10 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -45,6 +45,8 @@ type options struct {
 	Quits bool // closing the window ends the app instead of leaving it in the tray
 	Told  bool // they've been told where it goes
 	Kept  int  // the version of the copy that starts with Windows
+	Stays bool // no updates
+	Ran   int  // the last version that ran
 }
 
 func optionsFile() (string, error) {
@@ -74,13 +76,6 @@ func (o options) save() error {
 		return err
 	}
 	return os.Rename(f+".new", f)
-}
-
-// number turns 0.6 into 6 and 1.2 into 1002, so versions can be compared.
-func number(v string) (n int) {
-	var a, b int
-	fmt.Sscanf(v, "%d.%d", &a, &b)
-	return a*1000 + b
 }
 
 type notifyIcon struct {
@@ -113,16 +108,22 @@ type tray struct {
 	parked  bool // the window is hidden and nothing is connected
 	leaving bool
 	inMenu  bool
+
+	updates *looker
+	newer   string      // the version that's ready to go in
+	away    atomic.Bool // the same as parked, for the one doing the updates
+	stays   atomic.Bool
+	pressed atomic.Bool // they pressed Update
 }
 
-func (t *tray) notify(action uintptr, balloon string) bool {
+func (t *tray) notify(action uintptr, title, balloon string) bool {
 	n := notifyIcon{Hwnd: t.w.hwnd, ID: 1, Flags: 7, Callback: mTray, Icon: t.icon} // message, icon, tip
 	n.Size = uint32(unsafe.Sizeof(n))
 	put16(n.Tip[:], "Next Room")
 	if balloon != "" {
 		n.Flags |= 0x10
 		n.InfoFlags = 1
-		put16(n.InfoTitle[:], "Next Room is still running")
+		put16(n.InfoTitle[:], title)
 		put16(n.Info[:], balloon)
 	}
 	ok, _, _ := pShellNotifyIcon.Call(action, uintptr(unsafe.Pointer(&n)))
@@ -130,7 +131,7 @@ func (t *tray) notify(action uintptr, balloon string) bool {
 }
 
 func (t *tray) add() {
-	t.on = t.notify(0, "")
+	t.on = t.notify(0, "", "")
 }
 
 // startTray makes the icon. At sign-in the taskbar may not be there yet, so it keeps trying.
@@ -210,12 +211,13 @@ func (t *tray) hide() {
 	if !t.opts.Told {
 		t.opts.Told = true
 		t.opts.save()
-		t.notify(1, "It's here by the clock. Click it to open it again, or right-click it to quit.")
+		t.notify(1, "Next Room is still running", "It's here by the clock. Click it to open it again, or right-click it to quit.")
 	}
 }
 
 func (t *tray) park(on bool) {
 	t.parked = on
+	t.away.Store(on)
 	for _, d := range win.pcs {
 		d.park(on)
 	}
@@ -251,7 +253,7 @@ func (t *tray) quit(ask bool) {
 	t.leaving = true
 	win.release()
 	time.Sleep(30 * time.Millisecond)
-	t.notify(2, "")
+	t.notify(2, "", "")
 	pDestroyWindow.Call(win.hwnd)
 }
 
@@ -432,6 +434,7 @@ func (w *window) tellOptions() {
 	}
 	set(idStart, startsWithWindows())
 	set(idTray, !w.tray.opts.Quits)
+	set(idFresh, !w.tray.opts.Stays)
 }
 
 // optionKids and putOptions are the row at the bottom of the first two pages.
@@ -441,6 +444,10 @@ func (w *window) optionKids() {
 	}
 	w.kid(idStart, "BUTTON", "Start with Windows", 0x3, 16, 600)
 	w.kid(idTray, "BUTTON", "Keep running in the tray when I close this", 0x3, 16, 600)
+	w.kid(idFresh, "BUTTON", "Keep it up to date", 0x3, 16, 600)
+	if w.tray.newer != "" {
+		w.button(idUpdate, "Update")
+	}
 	w.button(idQuit, "Quit")
 	w.tellOptions()
 }
@@ -452,5 +459,7 @@ func (w *window) putOptions(y int) {
 	s := w.s
 	w.put(idStart, s(20), y+s(12), s(186), s(36))
 	w.put(idTray, s(224), y+s(12), s(366), s(36))
+	w.put(idFresh, s(598), y+s(12), s(172), s(36))
+	w.put(idUpdate, W-s(222), y+s(9), s(96), s(42))
 	w.put(idQuit, W-s(116), y+s(9), s(96), s(42))
 }

@@ -10,7 +10,8 @@ import (
 	"time"
 )
 
-const version = "0.9"
+// A push to GitHub that raises this becomes a release, and every PC updates to it.
+var version = "1.0"
 
 // device is one of the PCs this one controls: its live picture and where things stand.
 type device struct {
@@ -189,6 +190,7 @@ func (d *device) run() {
 		full, dark := d.full, d.dark
 		d.mu.Unlock()
 		q.put(cName, []byte(myName))
+		q.put(cUpdate, []byte(version))
 		q.put(cView, []byte{b2i(full)})
 		if dark {
 			q.put(cScreen, []byte{1})

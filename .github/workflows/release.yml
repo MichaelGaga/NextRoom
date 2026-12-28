@@ -1,0 +1,74 @@
+# Tests and builds every push on Windows. When the version in client.go is one that isn't
+# out yet, it becomes the newest release, and every PC with Next Room updates to it.
+name: Release
+on:
+  push:
+    branches: [main, 'try/**'] # try/ branches are tested and built, never released
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Check
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet .
+      - name: Test
+        run: go test -timeout 8m -skip 'Speed|Demo|Live|AskHost' .
+      - name: Build
+        run: |
+          windres res/app.rc -O coff -o rsrc_windows_amd64.syso
+          mkdir -p out
+          CGO_ENABLED=0 go build -trimpath -ldflags "-H windowsgui" -o out/NextRoom.exe .
+          version=$(sed -n 's/^var version = "\(.*\)"$/\1/p' client.go)
+          sum=$(sha256sum out/NextRoom.exe | cut -d' ' -f1)
+          echo "{\"Version\":\"$version\",\"Sum\":\"$sum\"}" | tee out/latest.json
+          echo "version=$version" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NextRoom
+          path: out
+      - name: Release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v$version" > /dev/null 2>&1; then
+            echo "Version $version is out already. Raise it in client.go and res/app.rc to release this."
+          else
+            gh release create "v$version" out/NextRoom.exe out/latest.json --target "$GITHUB_SHA" --title "Next Room $version" --notes-file release-notes.md
+          fi
+
+  # The parts only real Windows has: the controller driver, the black cover, the graphics
+  # card's copy of the screen and the service. They don't hold up a release.
+  real:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: |
+          windres res/app.rc -O coff -o rsrc_windows_amd64.syso
+          CGO_ENABLED=0 go build -trimpath -ldflags "-H windowsgui" -o out/NextRoom.exe .
+      - run: NRT_REAL=1 NRT_EXE="$(cygpath -w "$PWD/out/NextRoom.exe")" go test -v -timeout 10m -run 'TestReal' .

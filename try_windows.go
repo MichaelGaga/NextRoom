@@ -12,7 +12,13 @@ import (
 
 // Only in the copy used for trying things out: drops files when a script asks for it,
 // or puts them on the clipboard.
+var breakAgent string // a version that doesn't work, to see the PC go back to the last one
+
 func init() {
+	quietFor, agentUpdates.first = 3*time.Second, 6*time.Second
+	if breakAgent != "" && len(os.Args) > 1 && os.Args[1] == "--agent" {
+		os.Exit(1)
+	}
 	pretendPads = filePads{}
 	go func() {
 		for {

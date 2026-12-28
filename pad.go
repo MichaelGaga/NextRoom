@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -318,7 +317,7 @@ func (d *device) padAsk(here int) (text string, ask bool) {
 }
 
 // fetch downloads a file and keeps it only if it's exactly the one expected.
-func fetch(url, sum, to string) error {
+func fetch(what, url, sum, to string) error {
 	ctx, stop := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer stop()
 	q, err := http.NewRequestWithContext(ctx, "GET", url, nil)
@@ -327,18 +326,18 @@ func fetch(url, sum, to string) error {
 	}
 	r, err := http.DefaultClient.Do(q)
 	if err != nil {
-		return errors.New("That PC couldn't download the controller driver. Is it on the internet?")
+		return fmt.Errorf("couldn't download %s. Is that PC on the internet?", what)
 	}
 	defer r.Body.Close()
 	if r.StatusCode != 200 {
-		return fmt.Errorf("The controller driver couldn't be downloaded (%d)", r.StatusCode)
+		return fmt.Errorf("%s couldn't be downloaded (%d)", what, r.StatusCode)
 	}
-	b, err := io.ReadAll(io.LimitReader(r.Body, 32<<20))
+	b, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
 	if err != nil {
-		return errors.New("The download of the controller driver broke off. Try again")
+		return fmt.Errorf("the download of %s broke off. Try again", what)
 	}
 	if s := sha256.Sum256(b); hex.EncodeToString(s[:]) != sum {
-		return errors.New("The controller driver isn't the file it should be, so it wasn't installed")
+		return fmt.Errorf("%s isn't the file it should be, so it wasn't installed", what)
 	}
 	return os.WriteFile(to, b, 0o700)
 }

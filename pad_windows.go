@@ -256,7 +256,7 @@ func setUpPads(v *visit) {
 	why := ""
 	if err := installPads(); err != nil {
 		logf("controller driver: %v", err)
-		why = err.Error()
+		why = sentence(err.Error())
 	}
 	padSetup.Lock()
 	padSetup.busy, padSetup.why = false, why
@@ -267,11 +267,11 @@ func setUpPads(v *visit) {
 func installPads() error {
 	if extra != "" {
 		time.Sleep(time.Second)
-		return errors.New("This copy is only for trying things out")
+		return errors.New("this copy is only for trying things out")
 	}
 	f := filepath.Join(secretDir(), "ViGEmBus.exe") // only Windows and administrators can write here
 	defer os.Remove(f)
-	if err := fetch(padDriverURL, padDriverSum, f); err != nil {
+	if err := fetch("the controller driver", padDriverURL, padDriverSum, f); err != nil {
 		return err
 	}
 	ctx, stop := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -283,7 +283,7 @@ func installPads() error {
 	code := c.ProcessState.ExitCode()
 	restart := code == 3010 || code == 1641
 	if err != nil && !restart {
-		return fmt.Errorf("The controller driver didn't install (%d)", code)
+		return fmt.Errorf("the controller driver didn't install (%d)", code)
 	}
 	for i := 0; i < 40; i++ {
 		if len(padPaths()) > 0 {
@@ -292,5 +292,5 @@ func installPads() error {
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	return errors.New("The driver is in. Restart that PC once to finish")
+	return errors.New("the driver is in. Restart that PC once to finish")
 }

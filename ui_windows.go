@@ -116,6 +116,8 @@ const (
 	idRestart
 	idPower
 	idPad
+	idFresh
+	idUpdate
 
 	idFound   = 200  // and up: PCs found on the network
 	idCard    = 1000 // and up: one of each per PC
@@ -848,7 +850,7 @@ func (w *window) drawButton(d *drawItem) {
 		h := w.text(d.DC, title, s(36), H/2-s(60), W-s(72), 34, 700, ink, 0)
 		w.text(d.DC, sub, s(36), H/2-s(50)+h, W-s(72), 17, 400, ink, 0)
 	default:
-		solid := d.ID == idAdd || d.ID == idConnect || d.ID == idDone || d.ID == idAgain || d.ID == idLeave || d.ID == idStop || d.ID == idAsk || d.ID == idAllow || d.ID == idShareA
+		solid := d.ID == idAdd || d.ID == idUpdate || d.ID == idConnect || d.ID == idDone || d.ID == idAgain || d.ID == idLeave || d.ID == idStop || d.ID == idAsk || d.ID == idAllow || d.ID == idShareA
 		bg := white
 		fill(d.DC, 0, 0, W, H, ink)
 		if !solid {
@@ -998,6 +1000,18 @@ func (w *window) press(id int) {
 		w.tray.opts.Quits = !w.tray.opts.Quits
 		w.tray.opts.save()
 		w.tellOptions()
+	case idFresh:
+		w.tray.opts.Stays = !w.tray.opts.Stays
+		w.tray.opts.save()
+		w.tray.stays.Store(w.tray.opts.Stays)
+		if !w.tray.opts.Stays && w.tray.updates != nil {
+			w.tray.updates.hurry()
+		}
+		w.tellOptions()
+	case idUpdate:
+		w.labels[idUpdate] = "Updating"
+		pInvalidate.Call(w.kids[idUpdate], 0, 0)
+		w.tray.pressed.Store(true)
 	case idQuit:
 		w.tray.quit(true)
 	case idDone:
@@ -1840,6 +1854,18 @@ func openApp(start string) {
 		trayWin = win.tray.w
 		win.tray.keepUp()
 		win.tray.parked = start == "--tray"
+		win.tray.away.Store(start == "--tray")
+		win.tray.stays.Store(win.tray.opts.Stays)
+		if was := win.tray.opts.Ran; was != number(version) {
+			win.tray.opts.Ran = number(version)
+			win.tray.opts.save()
+			if was != 0 && was < number(version) {
+				win.tray.notify(1, "Next Room is up to date", "This PC now has version "+version+".")
+			}
+		}
+		if extra == "" || updateFrom[:5] == "http:" {
+			win.tray.startUpdates()
+		}
 		for _, d := range loadSaved() {
 			win.pcs = append(win.pcs, win.start(d))
 		}

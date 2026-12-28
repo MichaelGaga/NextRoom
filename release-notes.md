@@ -1,0 +1,1 @@
+- Next Room now updates itself. The PCs you control update while nobody is using them.

@@ -72,6 +72,15 @@ func agent() {
 		room.run()
 	}()
 	go stayAwake()
+	go func() { // what the last update left, unless it's still checking that this one works
+		time.Sleep(time.Minute)
+		if _, err := os.Stat(triedFile()); err != nil {
+			tidyUpdate(updateFile(), installedExe()+".old", installedExe()+".new")
+		}
+	}()
+	if extra == "" {
+		go agentUpdates.run()
+	}
 	go pill()
 	go shutOut()
 	go shareLoop()
@@ -263,6 +272,12 @@ func hands(v *visit) {
 				if v.full.Load() {
 					pSetExecState.Call(2)
 				}
+			}
+			continue
+		}
+		if k == cUpdate {
+			if len(b) < 9 && number(string(b)) > number(version) {
+				agentUpdates.hurry()
 			}
 			continue
 		}

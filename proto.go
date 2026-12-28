@@ -66,6 +66,7 @@ const (
 	cLock    = 'l'
 	cPing    = 'g'
 	cSleep   = 'z'
+	cUpdate  = 'u' // this PC's version, so the other can look for an update if it's behind
 	cPad     = 'j' // controller number, plugged in, what it says
 	cPadSet  = 'i' // install the driver controllers need
 	cScreen  = 's' // 1 turn that PC's own screen off, 0 on

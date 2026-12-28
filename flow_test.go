@@ -155,6 +155,9 @@ func startPC(t testing.TB, ip, pw, name string, id byte, src func() source) *pre
 	if ip != "127.0.0.1" {
 		ln, err = net.Listen("tcp", fmt.Sprintf("%s:%d", ip, port))
 	}
+	if err != nil && strings.HasPrefix(ip, "10.") {
+		t.Skip("this computer doesn't have the address ", ip)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -273,16 +273,16 @@ func TestSumOfDownload(t *testing.T) {
 	sum := sha256.Sum256([]byte("the driver"))
 	good := hex.EncodeToString(sum[:])
 	to := t.TempDir() + "/f"
-	if err := fetch(s.URL+"/there", good, to); err != nil {
+	if err := fetch("it", s.URL+"/there", good, to); err != nil {
 		t.Error(err)
 	}
 	for _, c := range [][2]string{{"/there", good[:63] + "x"}, {"/gone", good}} {
-		if err := fetch(s.URL+c[0], c[1], to+"2"); err == nil || there(to+"2") {
+		if err := fetch("it", s.URL+c[0], c[1], to+"2"); err == nil || there(to+"2") {
 			t.Error("kept it", c)
 		}
 	}
 	s.Close()
-	if err := fetch(s.URL+"/there", good, to+"2"); err == nil {
+	if err := fetch("it", s.URL+"/there", good, to+"2"); err == nil {
 		t.Error("nobody there")
 	}
 }
