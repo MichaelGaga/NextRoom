@@ -181,7 +181,7 @@ func (v *vigem) plug(rumble func(large, small byte)) (madePad, error) {
 		// Windows a second, which isn't enough the first time a controller is ever plugged in.
 		// Older drivers don't know the question.
 		_, err = v.ask(vigemWait, words(n), 0, 8000)
-		if err == windows.ERROR_IO_DEVICE {
+		if err == windows.ERROR_DEVICE_HARDWARE_ERROR {
 			p.slow = true
 		} else if err != nil && err != windows.ERROR_INVALID_PARAMETER {
 			v.ask(vigemUnplug, words(n), 0, 3000)

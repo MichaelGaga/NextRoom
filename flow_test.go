@@ -22,13 +22,14 @@ type pretend struct {
 	px    []byte
 	video []byte
 	n     int
-	mode  string
+	mode  atomic.Value
 	state string
 	cost  time.Duration // what copying the real screen takes
 }
 
 func newPretend(mode string) *pretend {
-	p := &pretend{w: 1920, h: 1080, mode: mode, state: "\x00Default", cost: 12 * time.Millisecond}
+	p := &pretend{w: 1920, h: 1080, state: "\x00Default", cost: 12 * time.Millisecond}
+	p.mode.Store(mode)
 	p.px = make([]byte, p.w*p.h*4)
 	r := rand.New(rand.NewSource(1))
 	for y := 0; y < p.h; y++ {
@@ -57,7 +58,7 @@ func (p *pretend) close()                    {}
 func (p *pretend) shoot() ([]byte, int, int, error) {
 	start := time.Now()
 	p.n++
-	switch p.mode {
+	switch p.mode.Load() {
 	case "scroll": // a page scrolling in most of the screen
 		s := p.w * 4
 		top := append([]byte{}, p.px[100*s:118*s]...)
@@ -298,7 +299,7 @@ func TestSharpens(t *testing.T) {
 	p := startPC(t, "127.0.0.1", "abcd", "x", 1, func() source { return src })
 	d, _, _ := connect(t, p.addr, "abcd")
 	time.Sleep(time.Second)
-	src.mode = "still"
+	src.mode.Store("still")
 	time.Sleep(4 * time.Second)
 	d.mu.Lock()
 	defer d.mu.Unlock()

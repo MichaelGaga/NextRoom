@@ -42,7 +42,8 @@ func TestDemo(t *testing.T) {
 			}
 		}
 		p := startPC(t, "10.77.0."+[]string{"20", "34", "41"}[i], "pass-"+[]string{"a", "b", "c"}[i], n, byte(i+1), func() source {
-			s := &shown{pretend{w: b.Dx(), h: b.Dy(), px: px, mode: "typing", state: "\x00Default", cost: 5 * time.Millisecond}}
+			s := &shown{pretend{w: b.Dx(), h: b.Dy(), px: px, state: "\x00Default", cost: 5 * time.Millisecond}}
+			s.mode.Store("typing")
 			if n == "Garage PC" {
 				s.state = "\x01Winlogon"
 			}

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 func TestRealTouch(t *testing.T) {
@@ -29,6 +31,11 @@ func TestRealTouch(t *testing.T) {
 	}
 }
 
+// wine is the stand-in for Windows these tests also run in.
+func wine() bool {
+	return windows.NewLazySystemDLL("ntdll.dll").NewProc("wine_get_version").Find() == nil
+}
+
 // The stand-in for Windows can't leave a window out of a copy, so without trustCover the
 // cover has to refuse, and with it the screen really does go black and come back.
 func TestCover(t *testing.T) {
@@ -48,6 +55,9 @@ func TestCover(t *testing.T) {
 	wait(500 * time.Millisecond)
 	if n := lightPoints(); n < 9 {
 		t.Skip("the screen is black already: ", n)
+	}
+	if !wine() { // TestRealCover is the one for real Windows
+		t.Skip("covers really are left out of copies here")
 	}
 	if c, err := newCover(); err == nil {
 		c.close()
@@ -118,7 +128,8 @@ func TestGoDark(t *testing.T) {
 	}
 	trustCover = false // neither works
 	m.deaf = true
-	if s := goDark(true); s.State != lit || s.Why == "" {
+	if s := goDark(true); (s.State == lit) != wine() || s.Why == "" {
 		t.Error(s)
 	}
+	goDark(false)
 }
