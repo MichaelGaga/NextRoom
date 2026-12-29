@@ -162,6 +162,13 @@ func TestDemoHost(t *testing.T) {
 		t.Error("on the desktop", err)
 	}
 	exec.Command("osascript", "-e", `set the clipboard to POSIX file "`+home+`/Desktop/a note.txt"`).Run()
+	for i := 0; i < 8; i++ { // a copy that comes in steps can't be missed
+		wait("offer after offer", func() bool { mu.Lock(); defer mu.Unlock(); return clips[mOffer] != "" })
+		mu.Lock()
+		delete(clips, mOffer)
+		mu.Unlock()
+		exec.Command("osascript", "-e", `set the clipboard to POSIX file "`+home+`/Desktop/a note.txt"`).Run()
+	}
 	if wait("an offer of files", func() bool { mu.Lock(); defer mu.Unlock(); return clips[mOffer] != "" }) {
 		mu.Lock()
 		o, ok := readOffer([]byte(clips[mOffer]))
