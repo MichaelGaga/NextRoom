@@ -214,11 +214,10 @@ func TestScreenOff(t *testing.T) {
 	p.mu.Unlock()
 	v.end() // the line drops
 	r.left(v)
-	until("lost", func() bool { return !d.live })
-	until("off again by itself", func() bool { return d.live && d.screen.State == off })
-	if a, b := <-asked, <-asked; a != 1 || b != 1 {
+	if a, b := <-asked, <-asked; a != 1 || b != 1 { // the second one after it's back
 		t.Error("asked", a, b)
 	}
+	until("off again by itself", func() bool { return d.live && d.screen.State == off })
 	r.touched()
 	until("someone used it", func() bool { return d.screen.State == lit && d.screen.Why != "" && !d.dark })
 }

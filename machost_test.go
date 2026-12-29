@@ -130,6 +130,7 @@ func TestDemoHost(t *testing.T) {
 	press(0x10, 0x2A, 1)
 	time.Sleep(time.Second)
 	shot("21-typed")
+	exec.Command("screencapture", "-x", "shots/21-typed-here.png").Run()
 	press(0x11, 0x1D, 0)
 	tap('A')
 	tap('C')
@@ -224,20 +225,20 @@ func TestDemoHost(t *testing.T) {
 	shot("24-locked")
 }
 
-// dots finds lone dark dots at the edges of the squares.
+// dots finds lone dark dots that come back every 64 across.
 func dots(px []byte, w, h int) (l string) {
-	light := func(o int) bool { return px[o] > 200 && px[o+1] > 200 && px[o+2] > 200 }
+	light := func(o int) bool { return px[o] > 170 && px[o+1] > 170 && px[o+2] > 170 }
 	for y := 0; y < h; y++ {
-		n := 0
-		at := ""
-		for x := square; x+1 < w; x += square {
-			if o := (y*w + x) * 4; light(o-4) && light(o+4) && px[o] < 120 && px[o+1] < 120 && px[o+2] < 120 {
-				n++
-				at += fmt.Sprint(" ", x)
+		for at := 0; at < square; at++ {
+			n := 0
+			for x := at; x+1 < w; x += square {
+				if o := (y*w + x) * 4; x > 0 && light(o-4) && light(o+4) && int(px[o+1])+60 < int(px[o-3]) {
+					n++
+				}
 			}
-		}
-		if n >= 2 {
-			l += fmt.Sprint(" row ", y, ":", at)
+			if n >= 5 {
+				l += fmt.Sprintf(" row %d from %d: %d", y, at, n)
+			}
 		}
 	}
 	return

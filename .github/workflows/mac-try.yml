@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, macos-15, macos-15-intel, macos-26]
+        os: [macos-26, macos-15-intel, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     env: {MACOSX_DEPLOYMENT_TARGET: "13.0"}
@@ -22,6 +22,7 @@ jobs:
       - run: ./build-mac.sh
       - run: bash trymac.sh
       - run: bash hosttry.sh
+      - run: bash updtry.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

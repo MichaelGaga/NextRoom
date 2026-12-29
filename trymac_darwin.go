@@ -17,6 +17,9 @@ import (
 // Only in the copy used for trying things out: a script says what to press, and it happens
 // the way it would for a person, through the window.
 func init() {
+	if f := os.Getenv("NRT_FROM"); f != "" {
+		updateFrom = f
+	}
 	go func() {
 		b, err := os.ReadFile(os.Getenv("NRT_SCRIPT"))
 		if err != nil {
