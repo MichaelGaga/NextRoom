@@ -1,4 +1,3 @@
-size 1180 760
 wait 800
 shot shots/1-add.png
 into 1

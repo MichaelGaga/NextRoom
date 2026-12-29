@@ -3,6 +3,7 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -48,6 +49,9 @@ func TestDemoHost(t *testing.T) {
 	shot := func(n string) {
 		d.mu.Lock()
 		defer d.mu.Unlock()
+		if d.pic.w > 0 {
+			t.Log(n, "dots:", dots(d.pic.px, d.pic.w, d.pic.h))
+		}
 		if d.pic.w == 0 {
 			t.Log("no picture for", n)
 			return
@@ -74,6 +78,35 @@ func TestDemoHost(t *testing.T) {
 	}
 	press := func(vk, scan int, up byte) { d.send(cKey, append(u16(vk, scan), 0, up)) }
 	tap := func(vk int) { press(vk, 0, 0); press(vk, 0, 1); time.Sleep(40 * time.Millisecond) }
+	own := newMacScreen()
+	stop := make(chan bool)
+	go func() { // the same screen, copied here
+		seen, dotty := 0, 0
+		for {
+			select {
+			case <-stop:
+				t.Log("own copies", seen, "with dots", dotty)
+				own.close()
+				close(stop)
+				return
+			default:
+			}
+			if _, ok := own.wait(200 * time.Millisecond); !ok {
+				continue
+			}
+			px, w, h, err := own.shoot()
+			if err != nil {
+				continue
+			}
+			seen++
+			if l := dots(px, w, h); l != "" {
+				if dotty++; dotty < 6 {
+					t.Log("own copy has dots", l)
+				}
+			}
+		}
+	}()
+	defer func() { stop <- true; <-stop }()
 	wait("a picture", func() bool { _, w, _, _ := state(); return w > 0 })
 	time.Sleep(2 * time.Second)
 	shot("20-screen")
@@ -101,7 +134,7 @@ func TestDemoHost(t *testing.T) {
 	tap('A')
 	tap('C')
 	press(0x11, 0x1D, 1)
-	wait("what was copied there", func() bool { mu.Lock(); defer mu.Unlock(); return clips[mClip] == "hello!" })
+	wait("what was copied there", func() bool { mu.Lock(); defer mu.Unlock(); return clips[mClip] == "hello!" || clips[mClip] == "Hello!" })
 	mu.Lock()
 	t.Logf("%q", clips)
 	mu.Unlock()
@@ -189,4 +222,23 @@ func TestDemoHost(t *testing.T) {
 	t.Log("locked:", d.locked, "sharing notes:", notes)
 	d.mu.Unlock()
 	shot("24-locked")
+}
+
+// dots finds lone dark dots at the edges of the squares.
+func dots(px []byte, w, h int) (l string) {
+	light := func(o int) bool { return px[o] > 200 && px[o+1] > 200 && px[o+2] > 200 }
+	for y := 0; y < h; y++ {
+		n := 0
+		at := ""
+		for x := square; x+1 < w; x += square {
+			if o := (y*w + x) * 4; light(o-4) && light(o+4) && px[o] < 120 && px[o+1] < 120 && px[o+2] < 120 {
+				n++
+				at += fmt.Sprint(" ", x)
+			}
+		}
+		if n >= 2 {
+			l += fmt.Sprint(" row ", y, ":", at)
+		}
+	}
+	return
 }

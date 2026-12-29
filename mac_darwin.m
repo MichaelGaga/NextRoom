@@ -478,6 +478,8 @@ static NSImage *mark(void) {
 
 	startGPU();
 	window = [[NRWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1180, 750) styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
+	NSSize room = window.screen ? window.screen.visibleFrame.size : NSScreen.mainScreen.visibleFrame.size;
+	if (room.width > 0 && (room.width < 1180 || room.height < 800)) [window setContentSize:NSMakeSize(MAX(1000, MIN(1180, room.width)), MAX(560, MIN(750, room.height - 40)))];
 	window.title = @"Next Room";
 	window.releasedWhenClosed = NO;
 	window.contentMinSize = NSMakeSize(1000, 560);
