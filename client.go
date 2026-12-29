@@ -12,7 +12,7 @@ import (
 )
 
 // A push to GitHub that raises this becomes a release, and every PC updates to it.
-var version = "1.2"
+var version = "1.3"
 
 // device is one of the PCs this one controls: its live picture and where things stand.
 type device struct {
@@ -304,7 +304,7 @@ func (d *device) listen(l *link, q *queue) (stopped bool) {
 			}
 			dirty, tell = r, true
 			if !d.shown || w != d.pic.w || h != d.pic.h {
-				d.shown, dirty = true, image.Rectangle{}
+				d.shown, d.why, dirty = true, "", image.Rectangle{}
 			}
 			d.frames++
 			d.bytes += len(b)
@@ -343,6 +343,9 @@ func (d *device) listen(l *link, q *queue) (stopped bool) {
 		case k == mNote:
 			if s := cleanName(b); len(d.notes) < 12 && (len(d.notes) == 0 || d.notes[len(d.notes)-1] != s) {
 				d.notes = append(d.notes, s)
+			}
+			if s := cleanName(b); !d.shown && s != "" { // it's why there's no picture yet
+				d.why, tell = s, true
 			}
 		case k == mWaker:
 			if n, ok := readWaker(b); ok {

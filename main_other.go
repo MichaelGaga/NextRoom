@@ -1,18 +1,21 @@
-//go:build !windows
+//go:build !windows && !darwin
 
 package main
 
-import "net"
-
 func main() {}
 
-// shout sends one packet to everyone on a network.
-func shout(from, to string, port int, b []byte) error {
-	c, err := net.ListenPacket("udp4", net.JoinHostPort(from, "0"))
-	if err != nil {
-		return err
+// Only so the shared parts can be tested here.
+func logf(string, ...any)  {}
+func settingsFile() string { f, _ := savedFile(); return f + ".mine" }
+func askChanged()          {}
+func withSettings(f func(*settings) bool) error {
+	s, ok := readSettings(settingsFile())
+	if !ok {
+		return errClip
 	}
-	defer c.Close()
-	_, err = c.WriteTo(b, &net.UDPAddr{IP: net.ParseIP(to), Port: port})
-	return err
+	if f(&s) {
+		return writeSettings(s)
+	}
+	return nil
 }
+func listenHere(func([]byte), <-chan struct{}) error { return errNoSound }

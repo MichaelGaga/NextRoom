@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -10,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"syscall"
 	"time"
 	"unsafe"
@@ -27,12 +25,6 @@ const (
 	oldRule  = "Next Room Test"
 )
 
-type settings struct {
-	Salt, Key, ID string
-	Allowed       []pass
-	Cards         map[string]string `json:",omitempty"` // which network cards can wake this PC
-}
-
 func programs() string {
 	d, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
 	if err != nil {
@@ -47,18 +39,7 @@ func secretDir() string    { return filepath.Join(home(), "private") }
 func settingsFile() string { return filepath.Join(secretDir(), "settings.json") }
 func logFile() string      { return filepath.Join(secretDir(), "log.txt") }
 
-func logf(f string, a ...any) {
-	st, err := os.Stat(logFile())
-	if err == nil && st.Size() > 1<<20 {
-		os.Remove(logFile())
-	}
-	w, err := os.OpenFile(logFile(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return
-	}
-	defer w.Close()
-	fmt.Fprintf(w, time.Now().Format("02-Jan-2006 15:04:05 ")+f+"\n", a...)
-}
+func logf(f string, a ...any) { appendLog(logFile(), f, a...) }
 
 func quiet(name string, args ...string) error {
 	sys, err := windows.GetSystemDirectory()
@@ -85,28 +66,6 @@ func stopService(s *mgr.Service) {
 	}
 }
 
-func readSettings(file string) (settings, bool) {
-	var s settings
-	b, err := os.ReadFile(file)
-	if err != nil || json.Unmarshal(b, &s) != nil {
-		return s, false
-	}
-	salt, e1 := hex.DecodeString(s.Salt)
-	key, e2 := hex.DecodeString(s.Key)
-	return s, e1 == nil && e2 == nil && len(salt) == 16 && len(key) == 32
-}
-
-func writeSettings(s settings) error {
-	b, err := json.Marshal(s)
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(settingsFile()+".new", b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(settingsFile()+".new", settingsFile())
-}
-
 // withSettings lets one program at a time read the settings, and save them if f says so.
 func withSettings(f func(*settings) bool) error {
 	l, err := os.OpenFile(filepath.Join(secretDir(), "lock"), os.O_CREATE|os.O_RDWR, 0o600)
@@ -125,18 +84,6 @@ func withSettings(f func(*settings) bool) error {
 		return writeSettings(s)
 	}
 	return nil
-}
-
-func allowedPCs() (list []pass, err error) {
-	err = withSettings(func(s *settings) bool { list = s.Allowed; return false })
-	return
-}
-
-func disallow(id string) error {
-	return withSettings(func(s *settings) bool {
-		s.Allowed = slices.DeleteFunc(s.Allowed, func(p pass) bool { return p.ID == id })
-		return true
-	})
 }
 
 // setUp runs with administrator rights. It returns the new password, or nothing if this PC

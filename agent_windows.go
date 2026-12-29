@@ -6,41 +6,12 @@ import (
 	"net"
 	"os"
 	"runtime"
-	"sync"
 	"time"
 
 	"golang.org/x/sys/windows"
 )
 
-// The agent runs as Windows itself, inside the session that's on the screen.
-
-var (
-	nowMu   sync.Mutex
-	now     []*visit
-	session uint32
-)
-
-const maxVisits = 4
-
-// watchers says who's connected, and whether anyone is controlling rather than just looking.
-func watchers() (names string, full bool) {
-	nowMu.Lock()
-	defer nowMu.Unlock()
-	for _, v := range now {
-		if v.full.Load() {
-			return v.named.Load().(string), true
-		}
-	}
-	for i, v := range now {
-		if i > 0 {
-			names += ", "
-		}
-		names += v.named.Load().(string)
-	}
-	return names, false
-}
-
-func everyone() []*visit { nowMu.Lock(); defer nowMu.Unlock(); return append([]*visit{}, now...) }
+var session uint32
 
 func agent() {
 	atScreen()
@@ -84,98 +55,7 @@ func agent() {
 	go pill()
 	go shutOut()
 	go shareLoop()
-	d := newDoor(cfg, key, salt, about, newGuard())
-	d.find = func(id string) []byte { l, _ := allowedPCs(); return findPass(l, id) }
-	d.room = func() bool { l, err := allowedPCs(); return err == nil && len(l) < maxAllow }
-	d.ask = askPerson
-	d.keep = func(p pass) error {
-		return withSettings(func(s *settings) bool { s.Allowed = admit(s.Allowed, p); return true })
-	}
-	slots := make(chan struct{}, 16)
-	for {
-		c, err := ln.Accept()
-		if err != nil {
-			logf("accept: %v", err)
-			time.Sleep(time.Second)
-			continue
-		}
-		if !isLocal(c.RemoteAddr()) {
-			c.Close()
-			continue
-		}
-		select {
-		case slots <- struct{}{}:
-		default:
-			c.Close()
-			continue
-		}
-		go func() {
-			l, err := d.accept(c)
-			<-slots
-			if err != nil {
-				if err == errAllowed {
-					logf("%s was allowed", hostOf(c.RemoteAddr()))
-				} else if err != errAsked {
-					logf("%s turned away: %v", hostOf(c.RemoteAddr()), err)
-				}
-				c.Close()
-				return
-			}
-			serve(l, hostOf(c.RemoteAddr()))
-		}()
-	}
-}
-
-// shutOut ends the connection of a PC that was just taken off the list.
-func shutOut() {
-	for {
-		time.Sleep(time.Second)
-		for _, v := range everyone() {
-			if v.pass == "" {
-				continue
-			}
-			if l, err := allowedPCs(); err == nil && findPass(l, v.pass) == nil {
-				logf("%s isn't allowed any more", v.from)
-				v.end()
-			}
-		}
-		for _, f := range filingNow() {
-			if l, err := allowedPCs(); f.pass != "" && err == nil && findPass(l, f.pass) == nil {
-				f.c.Close()
-			}
-		}
-	}
-}
-
-// question is what the Allow pop-up is asking right now.
-var question struct {
-	sync.Mutex
-	name, ip, code string
-	shown          time.Time
-	answer         chan int
-}
-
-func askPerson(name, ip, code string, gone <-chan struct{}) int {
-	a := make(chan int, 1)
-	set := func(name, ip, code string, a chan int) {
-		question.Lock()
-		question.name, question.ip, question.code, question.answer = name, ip, code, a
-		question.shown = time.Time{}
-		question.Unlock()
-		if askWin != nil {
-			pPostMessage.Call(askWin.hwnd, 0x8007, 0, 0)
-		}
-	}
-	logf("%s asks to be allowed", ip)
-	set(name, ip, code, a)
-	defer set("", "", "", nil)
-	select {
-	case r := <-a:
-		return r
-	case <-gone:
-	case <-time.After(askFor):
-	}
-	return nobodyCame
+	answerCalls(ln, hostDoor(cfg, key, salt, about), serve)
 }
 
 func serve(l *link, from string) {
@@ -198,13 +78,7 @@ func serve(l *link, from string) {
 	tellScreen([]*visit{v}, room.now())
 	tellPads([]*visit{v})
 	tellSound(v)
-	nowMu.Lock()
-	now = append(now, v)
-	if len(now) > maxVisits {
-		now[0].end()
-	}
-	nowMu.Unlock()
-	logf("%s connected", from)
+	comeIn(v)
 	go func() {
 		runtime.LockOSThread() // never unlocked: this thread moves between desktops
 		film(v, &screen{}, func(s string) { logf("%s", s) })
@@ -212,17 +86,9 @@ func serve(l *link, from string) {
 	hands(v)
 	v.end()
 	room.left(v)
-	nowMu.Lock()
-	for i, o := range now {
-		if o == v {
-			now = append(now[:i:i], now[i+1:]...)
-			break
-		}
-	}
-	nowMu.Unlock()
+	goOut(v)
 	showPill()
 	pokeShare()
-	logf("%s left", from)
 }
 
 func stayAwake() {
@@ -363,5 +229,11 @@ func lockScreen(v *visit) {
 	}
 	if ok, _, e := pLockWorkStation.Call(); ok == 0 {
 		v.send(mNote, []byte(fmt.Sprintf("couldn't lock: %v, %v", err, e)))
+	}
+}
+
+func askChanged() {
+	if askWin != nil {
+		pPostMessage.Call(askWin.hwnd, 0x8007, 0, 0)
 	}
 }

@@ -1,0 +1,596 @@
+package main
+
+/*
+#cgo LDFLAGS: -framework ScreenCaptureKit -framework CoreMedia -framework CoreVideo -framework IOKit
+#include <stdlib.h>
+#include "host_darwin.h"
+*/
+import "C"
+
+import (
+	"bytes"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unsafe"
+)
+
+// This Mac being controlled. It all happens inside the one app, as the person signed in.
+
+func hostDir() string         { f, _ := savedFile(); return filepath.Dir(f) }
+func settingsFile() string    { return filepath.Join(hostDir(), "this-mac.json") }
+func logFile() string         { return filepath.Join(hostDir(), "log.txt") }
+func logf(f string, a ...any) { appendLog(logFile(), f, a...) }
+
+var settingsMu sync.Mutex
+
+func withSettings(f func(*settings) bool) error {
+	settingsMu.Lock()
+	defer settingsMu.Unlock()
+	s, ok := readSettings(settingsFile())
+	if !ok {
+		return errors.New("the settings are missing or damaged")
+	}
+	if f(&s) {
+		return writeSettings(s)
+	}
+	return nil
+}
+
+// macHost is on while other computers can control this one.
+type macHost struct{ ln net.Listener }
+
+func newMacHost() controlled { return &macHost{} }
+
+func (h *macHost) on() bool { return h.ln != nil }
+
+// set gives this Mac a password, and says what it is this once.
+func (h *macHost) set() (string, error) {
+	os.MkdirAll(hostDir(), 0o700)
+	settingsMu.Lock()
+	defer settingsMu.Unlock()
+	s, _ := readSettings(settingsFile())
+	salt, pw := randomBytes(16), newPassword()
+	s.Salt, s.Key = hex.EncodeToString(salt), hex.EncodeToString(passwordKey(pw, salt))
+	if s.ID == "" {
+		s.ID = hex.EncodeToString(randomBytes(16))
+	}
+	return pw, writeSettings(s)
+}
+
+func (h *macHost) start() error {
+	if h.ln != nil {
+		return nil
+	}
+	set, ok := readSettings(settingsFile())
+	if !ok {
+		return errors.New("the settings are missing or damaged")
+	}
+	salt, _ := hex.DecodeString(set.Salt)
+	key, _ := hex.DecodeString(set.Key)
+	id, _ := hex.DecodeString(set.ID)
+	cfg, err := serverTLS()
+	if err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	if err != nil {
+		return err
+	}
+	h.ln = ln
+	hostOnce.Do(func() {
+		go room.run()
+		go shutOut()
+		go hostShareLoop()
+	})
+	C.nrhAwake(0)
+	go answerCalls(ln, hostDoor(cfg, key, salt, info(id, myName)), hostServe)
+	logf("%s can be controlled now, version %s", myName, version)
+	return nil
+}
+
+var hostOnce sync.Once
+
+func (h *macHost) stop() {
+	if h.ln == nil {
+		return
+	}
+	h.ln.Close()
+	h.ln = nil
+	for _, v := range everyone() {
+		v.end()
+	}
+	C.nrhAwake(-1)
+}
+
+func (h *macHost) may() (screen, input bool) {
+	m := C.nrhMay()
+	return m&1 != 0, m&2 != 0
+}
+
+func (h *macHost) askMay(screen bool) {
+	what := C.int(2)
+	if screen {
+		what = 1
+	}
+	C.nrhAskMay(what)
+}
+
+// ---- Who's connected, and who asks.
+
+func askChanged() {
+	question.Lock()
+	name, code := question.name, question.code
+	question.Unlock()
+	if name == "" {
+		C.nrhAllow(nil)
+		return
+	}
+	lent(func(p []*C.char) { C.nrhAllow(p[0]) }, "Let "+strings.ReplaceAll(name, "\n", " ")+" control this Mac?\n"+spaced(code)+
+		"\nCheck that "+strings.ReplaceAll(name, "\n", " ")+" shows this same number. It won't need a password from then on.")
+}
+
+//export goAllowed
+func goAllowed(r C.int) {
+	question.Lock()
+	defer question.Unlock()
+	if question.answer != nil {
+		select {
+		case question.answer <- int(r):
+		default:
+		}
+	}
+}
+
+//export goStopThem
+func goStopThem() {
+	for _, v := range everyone() {
+		v.end()
+	}
+}
+
+//export goTouched
+func goTouched() { go room.touched() }
+
+func showPill() {
+	who, full := watchers()
+	switch {
+	case who == "":
+		C.nrhPill(nil)
+	case full:
+		lent(func(p []*C.char) { C.nrhPill(p[0]) }, who+" is controlling this Mac")
+	default:
+		lent(func(p []*C.char) { C.nrhPill(p[0]) }, who+" is watching this Mac")
+	}
+	C.nrhAwake(C.int(b2i(full)))
+}
+
+func hostServe(l *link, from string) {
+	k, b, err := l.read(256, 6*time.Second)
+	if err != nil {
+		l.c.Close()
+		return
+	}
+	switch k {
+	case cFiles:
+		moveFiles(l, from)
+		return
+	case cSound:
+		playThere(l, from)
+		return
+	}
+	v := newVisit(l, from)
+	v.common(k, b)
+	tellWaking(v, "")
+	tellScreen([]*visit{v}, room.now())
+	tellSound(v)
+	comeIn(v)
+	showPill()
+	pokeShare()
+	go film(v, newMacScreen(), func(s string) { logf("%s", s) })
+	hostHands(v)
+	v.end()
+	room.left(v)
+	goOut(v)
+	showPill()
+	pokeShare()
+}
+
+// ---- The screen.
+
+type macScreen struct {
+	seen   C.uint
+	px     []byte
+	closed bool
+	asked  time.Time
+	locked bool
+}
+
+func newMacScreen() *macScreen { C.nrhShotUse(1); return &macScreen{} }
+
+func (s *macScreen) close() { C.nrhShotUse(0) }
+
+var macLocked atomic.Bool
+
+func lookLocked() bool { l := C.nrhLocked() != 0; macLocked.Store(l); return l }
+
+func (s *macScreen) follow() (string, error) {
+	if time.Since(s.asked) > 300*time.Millisecond {
+		s.asked, s.locked = time.Now(), lookLocked()
+	}
+	if s.locked {
+		return "\x01Mac", nil
+	}
+	return "\x00Mac", nil
+}
+
+func (s *macScreen) shoot() ([]byte, int, int, error) {
+	var w, h C.int
+	for i := 0; ; i++ {
+		var p unsafe.Pointer
+		if len(s.px) > 0 {
+			p = unsafe.Pointer(&s.px[0])
+		}
+		n := int(C.nrhShotCopy(p, C.int(cap(s.px)), &w, &h, &s.seen))
+		if n > 0 && n <= cap(s.px) {
+			return s.px[:n], int(w), int(h), nil
+		}
+		if n > 0 {
+			s.px = make([]byte, n)
+			continue
+		}
+		if i > 5 {
+			if C.nrhMay()&1 == 0 {
+				return nil, 0, 0, errors.New("Allow it to see the screen first: on that Mac, open Next Room and press Control this Mac")
+			}
+			if t := taken(C.nrhShotTrouble()); t != "" {
+				return nil, 0, 0, errors.New("That Mac's screen can't be copied: " + t)
+			}
+			return nil, 0, 0, errors.New("That Mac has no picture of its screen yet")
+		}
+		C.nrhShotWait(s.seen, 300)
+	}
+}
+
+func (s *macScreen) wait(most time.Duration) (time.Duration, bool) {
+	return 0, C.nrhShotWait(s.seen, C.int(most/time.Millisecond)) != s.seen
+}
+
+func (s *macScreen) how() string { return "Copied by macOS" }
+
+func (s *macScreen) pointer() (byte, int, int) {
+	var x, y C.int
+	k := C.nrhPointer(&x, &y)
+	return byte(k), int(x), int(y)
+}
+
+// ---- The mouse and the keyboard.
+
+func hostHands(v *visit) {
+	keys, buttons := map[int]bool{}, map[byte]bool{}
+	defer func() { // let go of everything
+		for k := range keys {
+			C.nrhKey(C.int(k), 0)
+		}
+		for b := range buttons {
+			C.nrhButton(C.int(b), 0)
+		}
+	}()
+	for {
+		k, b, err := v.read(maxClip+1024, 6*time.Second)
+		if err != nil {
+			return
+		}
+		if v.common(k, b) {
+			if k == cName || k == cView {
+				showPill()
+				pokeShare()
+			}
+			continue
+		}
+		switch {
+		case k == cUpdate:
+			if len(b) < 9 && number(string(b)) > number(version) {
+				mac.hurryUpdate()
+			}
+			continue
+		case k == cScreen && len(b) == 1:
+			room.ask(v, b[0] == 1)
+			continue
+		}
+		if !v.full.Load() { // a mini window only looks
+			continue
+		}
+		if k == cClip {
+			hostPut(b)
+			continue
+		}
+		if (k == cMove || k == cKey) && C.nrhMay()&2 == 0 && v.failed.CompareAndSwap(false, true) {
+			tellScreen([]*visit{v}, screenState{State: room.now().State, Why: "You can only look. On that Mac, press Control this Mac, then Allow"})
+		}
+		switch {
+		case k == cMove && len(b) == 4:
+			x, y := get16(b, 0), get16(b, 1)
+			v.mu.Lock()
+			v.putX, v.putY, v.putAt = x, y, time.Now()
+			v.mu.Unlock()
+			C.nrhMove(C.int(x), C.int(y))
+		case k == cButton && len(b) == 2 && b[0] < 3:
+			if b[1] == 1 {
+				buttons[b[0]] = true
+			} else {
+				delete(buttons, b[0])
+			}
+			C.nrhButton(C.int(b[0]), C.int(b[1]))
+		case k == cWheel && len(b) == 2:
+			C.nrhWheel(C.int(int16(get16(b, 0))))
+		case k == cKey && len(b) == 6:
+			vk, up := get16(b, 0), b[5] == 1
+			if vk == 0x14 {
+				if !up {
+					C.nrhCaps()
+				}
+				break
+			}
+			code, ok := toMacKey(vk, get16(b, 1), b[4] == 1)
+			if !ok {
+				break
+			}
+			if up {
+				delete(keys, code)
+			} else {
+				keys[code] = true
+			}
+			C.nrhKey(C.int(code), C.int(b2i(!up)))
+		case k == cLock: // Control+Command+Q
+			for _, on := range []int{1, 0} {
+				for _, c := range [][3]int{{59, 55, 12}, {12, 55, 59}}[1-on] {
+					C.nrhKey(C.int(c), C.int(on))
+				}
+			}
+		case k == cSleep:
+			go func() {
+				room.ask(v, false)
+				time.Sleep(300 * time.Millisecond)
+				if err := tool("/usr/bin/pmset", "sleepnow"); err != nil {
+					tellWaking(v, err.Error())
+				}
+			}()
+		case k == cRestart, k == cPower:
+			go func() {
+				room.ask(v, false)
+				if e := C.nrhPower(C.int(b2i(k == cRestart))); e != 0 {
+					logf("restart or shut down: %d", int(e))
+					tellScreen([]*visit{v}, screenState{State: lit, Why: "That Mac didn't allow it. Use the Apple menu in the picture"})
+				}
+			}()
+		}
+		v.busy()
+	}
+}
+
+// ---- A black screen.
+
+var room = newDarkRoom(func(dark bool) screenState {
+	C.nrhDark(C.int(b2i(dark)))
+	if dark {
+		return screenState{State: black, Why: "It's black, not off. A Mac keeps its screen on while it's being controlled"}
+	}
+	return screenState{State: lit}
+}, func(s screenState) { tellScreen(everyone(), s) })
+
+// ---- Sound.
+
+var heard struct {
+	sync.Mutex
+	n    int
+	list map[int]func([]byte)
+}
+
+//export goHeard
+func goHeard(p unsafe.Pointer, frames C.int) {
+	heard.Lock()
+	defer heard.Unlock()
+	if len(heard.list) == 0 || frames <= 0 {
+		return
+	}
+	b := bytes.Clone(unsafe.Slice((*byte)(p), 4*int(frames)))
+	for _, f := range heard.list {
+		f(b)
+	}
+}
+
+func listenHere(give func([]byte), stop <-chan struct{}) error {
+	C.nrhShotUse(1) // the sound comes with the picture
+	defer C.nrhShotUse(0)
+	q := make(chan []byte, 50)
+	heard.Lock()
+	if heard.list == nil {
+		heard.list = map[int]func([]byte){}
+	}
+	heard.n++
+	me := heard.n
+	heard.list[me] = func(b []byte) {
+		select {
+		case q <- b:
+		default:
+		}
+	}
+	heard.Unlock()
+	defer func() { heard.Lock(); delete(heard.list, me); heard.Unlock() }()
+	for {
+		select {
+		case <-stop:
+			return nil
+		case b := <-q:
+			give(b)
+		}
+	}
+}
+
+// ---- Copy, paste and files.
+
+var (
+	sharePoke = make(chan struct{}, 1)
+	hostSeq   uint32 // what was put on the clipboard for them, so it isn't sent back
+)
+
+func pokeShare() {
+	select {
+	case sharePoke <- struct{}{}:
+	default:
+	}
+}
+
+// onMain runs f where the clipboard may be used, and waits for it.
+func onMain(f func()) {
+	done := make(chan struct{})
+	macShell{}.later(func() { f(); close(done) })
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+	}
+}
+
+func hostShareLoop() {
+	var last, coming uint32
+	first, tries := true, 0
+	for {
+		select {
+		case <-sharePoke:
+		case <-time.After(150 * time.Millisecond):
+		}
+		var full []*visit
+		for _, v := range everyone() {
+			if v.full.Load() {
+				full = append(full, v)
+			}
+		}
+		can := len(full) > 0 && !macLocked.Load()
+		for _, v := range full {
+			if v.shares != can {
+				v.shares = can
+				v.send(mShare, []byte{b2i(can)})
+			}
+		}
+		if !can {
+			first = true
+			continue
+		}
+		onMain(func() {
+			n := macShell{}.seq()
+			if first || n == hostSeq { // only what's copied from now on, and not what came from there
+				last, first = n, false
+			}
+			if n == last {
+				return
+			}
+			if n != coming { // programs copy in a few steps, so give them a moment
+				coming, tries = n, 0
+				return
+			}
+			c := macShell{}.read()
+			if tries++; len(c.files) == 0 && len(c.clip) == 0 && !c.secret && tries < 10 {
+				return
+			}
+			last = n
+			tellCopied(c, func(k byte, b []byte) {
+				for _, v := range full {
+					v.send(k, b)
+				}
+			})
+		})
+	}
+}
+
+func hostPut(b []byte) {
+	c, err := unpackClip(b)
+	if err != nil || macLocked.Load() {
+		return
+	}
+	onMain(func() {
+		if err := (macShell{}).write(c); err != nil {
+			logf("clipboard: %v", err)
+		}
+		hostSeq = macShell{}.seq()
+	})
+}
+
+func moveFiles(l *link, from string) {
+	defer l.c.Close()
+	if !filingStart(l) {
+		return
+	}
+	defer filingEnd(l)
+	if lookLocked() {
+		l.send(mFiles, []byte{1}, []byte(errLockedPC.Error()))
+		return
+	}
+	if l.send(mFiles, []byte{0}) != nil {
+		return
+	}
+	h, _ := os.UserHomeDir()
+	p := place{desktop: filepath.Join(h, "Desktop"), temp: os.TempDir(), free: diskSpace,
+		copied: func(paths []string) (err error) {
+			onMain(func() { err = macShell{}.writeFiles(paths); hostSeq = macShell{}.seq() })
+			return
+		},
+		clip: func(seq uint32) (paths []string, err error) {
+			err = errors.New("something else was copied since")
+			onMain(func() {
+				if c := (macShell{}).read(); c.seq == seq && len(c.files) > 0 && !c.secret {
+					paths, err = c.files, nil
+				}
+			})
+			return
+		}}
+	ir, iw := io.Pipe()
+	or, ow := io.Pipe()
+	go func() {
+		err := serveFiles(ir, ow, p)
+		logf("%s files: finished, %v", from, err)
+		ow.Close()
+		ir.Close()
+	}()
+	relay(l, iw, or, func() { ir.Close(); or.Close() })
+}
+
+// ---- Sleeping and waking.
+
+func tellWaking(v *visit, why string) {
+	w := waker{Sleep: true, Why: why}
+	mine := hostOf(v.c.LocalAddr())
+	wifi := ""
+	if out, err := exec.Command("/usr/sbin/networksetup", "-listallhardwareports").Output(); err == nil {
+		wifi = wifiCard(string(out))
+	}
+	if out, err := exec.Command("/usr/bin/pmset", "-g").Output(); err == nil {
+		w.Card = "no"
+		for _, l := range strings.Split(string(out), "\n") {
+			if f := strings.Fields(l); len(f) > 1 && f[0] == "womp" && f[1] == "1" {
+				w.Card = "yes"
+			}
+		}
+	}
+	l, _ := net.Interfaces()
+	for _, i := range l {
+		as, _ := i.Addrs()
+		for _, a := range as {
+			if n, ok := a.(*net.IPNet); ok && n.IP.String() == mine && len(i.HardwareAddr) == 6 {
+				w.Macs, w.Wired = []string{i.HardwareAddr.String()}, i.Name != wifi
+			}
+		}
+	}
+	b, _ := json.Marshal(w)
+	v.send(mWaker, b)
+}

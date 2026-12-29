@@ -263,25 +263,3 @@ func listenOn(give func([]byte), stop <-chan struct{}) error {
 	}
 	return nil
 }
-
-func tellSound(v *visit) { v.send(mSounds) }
-
-// playThere is a connection that only wants to hear this PC. It lasts as long as the same
-// PC has its picture open big, so Stop ends the sound too.
-func playThere(l *link, from string) {
-	logf("%s listens", from)
-	missing := 0
-	sendSound(l, listenHere, func() bool {
-		nowMu.Lock()
-		defer nowMu.Unlock()
-		for _, v := range now {
-			if v.from == from && v.full.Load() {
-				missing = 0
-				return true
-			}
-		}
-		missing++
-		return missing < 3
-	}, func(s string) { logf("sound for %s: %s", from, s) })
-	logf("%s stopped listening", from)
-}

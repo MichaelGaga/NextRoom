@@ -1,5 +1,6 @@
-# Tests and builds every push on Windows. When the version in client.go is one that isn't
-# out yet, it becomes the newest release, and every PC with Next Room updates to it.
+# Tests and builds every push on Windows and on a Mac. When the version in client.go is one
+# that isn't out yet, it becomes the newest release, and every computer with Next Room
+# updates to it.
 name: Release
 on:
   push:
@@ -14,8 +15,6 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 20
-    permissions:
-      contents: write
     defaults:
       run:
         shell: bash
@@ -35,23 +34,54 @@ jobs:
           windres res/app.rc -O coff -o rsrc_windows_amd64.syso
           mkdir -p out
           CGO_ENABLED=0 go build -trimpath -ldflags "-H windowsgui" -o out/NextRoom.exe .
-          version=$(sed -n 's/^var version = "\(.*\)"$/\1/p' client.go)
-          sum=$(sha256sum out/NextRoom.exe | cut -d' ' -f1)
-          echo "{\"Version\":\"$version\",\"Sum\":\"$sum\"}" | tee out/latest.json
-          echo "version=$version" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
         with:
           name: NextRoom
+          path: out/NextRoom.exe
+
+  mac:
+    runs-on: macos-15-intel # the others can take long to come
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go vet .
+      - name: Addresses for the pretend PCs
+        run: for a in 0.19 0.21 0.22 0.31 0.32 0.51 7.10 7.11 7.12 7.99; do sudo ifconfig lo0 alias 127.0.$a; done
+      - name: Test
+        env: {MACOSX_DEPLOYMENT_TARGET: "13.0"}
+        run: go test -timeout 8m -skip 'Speed|Demo|Live|AskHost' .
+      - name: Build
+        run: ./build-mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NextRoom-Mac
+          path: out/NextRoom-Mac.zip
+
+  release:
+    needs: [build, mac]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
           path: out
-      - name: Release
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
+          merge-multiple: true
+      - run: |
+          version=$(sed -n 's/^var version = "\(.*\)"$/\1/p' client.go)
+          sum() { sha256sum "$1" | cut -d' ' -f1; }
+          echo "{\"Version\":\"$version\",\"Sum\":\"$(sum out/NextRoom.exe)\",\"Mac\":\"$(sum out/NextRoom-Mac.zip)\"}" | tee out/latest.json
           if gh release view "v$version" > /dev/null 2>&1; then
             echo "Version $version is out already. Raise it in client.go and res/app.rc to release this."
           else
-            gh release create "v$version" out/NextRoom.exe out/latest.json --target "$GITHUB_SHA" --title "Next Room $version" --notes-file release-notes.md
+            gh release create "v$version" out/NextRoom.exe out/NextRoom-Mac.zip out/latest.json --target "$GITHUB_SHA" --title "Next Room $version" --notes-file release-notes.md
           fi
 
   # The parts only real Windows has: the controller driver, the black cover, the graphics

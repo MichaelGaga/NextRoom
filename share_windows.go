@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -94,13 +93,6 @@ func secret() bool {
 		return len(d) >= 4 && binary.LittleEndian.Uint32(d) == 0
 	}
 	return false
-}
-
-type copied struct {
-	seq            uint32
-	secret, shared bool
-	files          []string
-	clip           clip
 }
 
 func readClipboard(hwnd uintptr) (c copied, err error) {
@@ -261,7 +253,13 @@ func clipHelper() {
 	var out sync.Mutex
 	say := func(k byte, d []byte) { out.Lock(); putMsg(os.Stdout, k, d); out.Unlock() }
 	var bell *time.Timer
-	bell = time.AfterFunc(time.Hour, func() { w.later(func() { tellCopied(w.hwnd, say) }) })
+	bell = time.AfterFunc(time.Hour, func() {
+		w.later(func() {
+			if c, err := readClipboard(w.hwnd); err == nil {
+				tellCopied(c, func(k byte, d []byte) { say(map[byte]byte{mClip: hClip, mOffer: hFiles}[k], d) })
+			}
+		})
+	})
 	w.copiedThere = func() { bell.Reset(60 * time.Millisecond) } // programs often copy in a few steps
 	pAddClipListener.Call(w.hwnd)
 	go func() {
@@ -286,30 +284,7 @@ func clipHelper() {
 	w.loop()
 }
 
-func tellCopied(hwnd uintptr, say func(byte, []byte)) {
-	c, err := readClipboard(hwnd)
-	if err != nil || c.shared || c.secret {
-		return
-	}
-	if len(c.files) > 0 {
-		go func() {
-			_, total, _ := listItems(c.files)
-			b, _ := json.Marshal(offer{c.seq, len(c.files), total, filepath.Base(c.files[0])})
-			say(hFiles, b)
-		}()
-		return
-	}
-	if len(c.clip) == 0 {
-		return
-	}
-	if b, err := c.clip.pack(); err == nil {
-		say(hClip, b)
-	}
-}
-
 // ---- The agent's side of those two.
-
-var errLockedPC = errors.New("that PC is locked, so sign in there first")
 
 // person is the one signed in at the screen. Sharing waits until that PC is unlocked:
 // getting past the password here must not get anyone past the lock screen.
@@ -541,28 +516,12 @@ func putHere(b []byte) {
 	}
 }
 
-// filing is the connections that are moving files right now.
-var filing struct {
-	sync.Mutex
-	list map[*link]bool
-}
-
 func moveFiles(l *link, from string) {
 	defer l.c.Close()
-	filing.Lock()
-	if filing.list == nil {
-		filing.list = map[*link]bool{}
-	}
-	many := len(filing.list) >= maxVisits
-	if !many {
-		filing.list[l] = true
-	}
-	filing.Unlock()
-	if many {
-		l.send(mFiles, []byte{1}, []byte("that PC is busy with other files"))
+	if !filingStart(l) {
 		return
 	}
-	defer func() { filing.Lock(); delete(filing.list, l); filing.Unlock() }()
+	defer filingEnd(l)
 	h, err := startHelper("--files")
 	if err != nil {
 		logf("%s files: %v", from, err)
@@ -573,15 +532,6 @@ func moveFiles(l *link, from string) {
 		relay(l, h.in, h.out, h.kill)
 	}
 	logf("%s files: finished, %d", from, h.finish())
-}
-
-func filingNow() (out []*link) {
-	filing.Lock()
-	defer filing.Unlock()
-	for l := range filing.list {
-		out = append(out, l)
-	}
-	return
 }
 
 // ---- The controlling PC's side.

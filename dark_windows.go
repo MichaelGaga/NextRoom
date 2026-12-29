@@ -112,12 +112,6 @@ var (
 
 func init() { room = newDarkRoom(goDark, func(s screenState) { tellScreen(everyone(), s) }) }
 
-func tellScreen(vs []*visit, s screenState) {
-	for _, v := range vs {
-		v.send(mScreen, s.bytes())
-	}
-}
-
 // darkMark is there while the monitors are off, so they come back on even if this app is
 // stopped halfway.
 func darkMark() string { return filepath.Join(secretDir(), "dark.txt") }
