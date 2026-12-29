@@ -33,7 +33,9 @@ type shell interface {
 	writeFiles(paths []string) error
 	pick(title string, then func([]string))
 	reveal(dir string)
-	appear(on bool) // the window
+	appear(on bool)   // the window
+	full(on bool) int // cover the screen, and how much of its top a camera takes
+	hold(on bool)     // while covering it: no Command+Tab, and the mouse stays
 	front() bool
 	notify(title, text string)
 	quit()
@@ -118,6 +120,10 @@ const (
 	bNewPw
 	bMayLook
 	bMayUse
+	bFull
+	bUnfull
+	bAltTab
+	bFullName
 
 	bRemove = 180
 	bFound  = 200
@@ -163,6 +169,10 @@ type macApp struct {
 	hidden   bool
 	newer    string
 	addr     string // to put in the box when the page opens
+	full     bool   // the big picture covers the whole screen
+	bar      bool   // with the bar for leaving out
+	barAt    time.Time
+	notch    int
 
 	mu              sync.Mutex
 	dirty           map[*device]image.Rectangle
@@ -322,6 +332,7 @@ func (a *macApp) redo() {
 func (a *macApp) show(page string) {
 	a.page = page
 	if page != "big" {
+		a.unfull()
 		a.release()
 		a.big = nil
 	}
@@ -368,6 +379,10 @@ func (b *builder) button(id int, t string, x, y, w, h int) {
 		e.Size = 13
 	}
 	switch id {
+	case bUnfull:
+		e.Back = cOrange
+	case bFullName:
+		e.Back, e.Size = cBlue, 14
 	case bAdd, bUpdate, bSaveName, bConnect, bLeave, bAsk, bShareA:
 		e.Ink, e.Back = cWhite, cInk
 	}
@@ -662,12 +677,10 @@ func fit(pw, ph, W, H int) (w, h int) {
 	return max(w, 1), max(h, 1)
 }
 
-func (a *macApp) bigPage(b *builder) {
-	W, H, d := a.W, a.H, a.big
-	d.mu.Lock()
-	defer d.mu.Unlock()
+// bigRows is the two rows of buttons over the big picture.
+func (a *macApp) bigRows(b *builder) {
+	W, d := a.W, a.big
 	b.fill(0, 0, W, macBar, cBlue)
-	b.Back = cInk
 	line := d.why
 	if d.live {
 		line = d.speed()
@@ -677,8 +690,9 @@ func (a *macApp) bigPage(b *builder) {
 		a.redo()
 	}
 	b.button(bAll, "All PCs", 12, 9, 100, 42)
-	b.line(d.label(), 126, 8, W-558, 18, 700, cInk)
-	b.line(line, 126, 32, W-558, 14, 400, cInk)
+	b.line(d.label(), 126, 8, W-692, 18, 700, cInk)
+	b.line(line, 126, 32, W-692, 14, 400, cInk)
+	b.button(bFull, "Full screen", W-552, 9, 124, 42)
 	b.button(bSend, "Send files", W-418, 9, 120, 42)
 	b.button(bCopy, "Copy speed", W-288, 9, 132, 42)
 	b.button(bLeave, "Disconnect", W-146, 9, 134, 42)
@@ -705,6 +719,20 @@ func (a *macApp) bigPage(b *builder) {
 	if t != "" {
 		x := 12 + 8*(macWide+8) + 4
 		b.text(t, x, 62, W-x-12, 12, 600, cInk).H = 46
+	}
+}
+
+func (a *macApp) bigPage(b *builder) {
+	W, H, d := a.W, a.H, a.big
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	b.Back = cInk
+	top := macBar
+	if a.full {
+		top = a.notch
+		a.barRow(b)
+	} else {
+		a.bigRows(b)
 	}
 	foot := 0
 	text, part, first, second := d.news(time.Now())
@@ -733,7 +761,7 @@ func (a *macApp) bigPage(b *builder) {
 		b.line(text, 14, y, wd, 16, 700, cInk)
 	}
 	side := 0
-	if n := len(a.pcs) - 1; n > 0 {
+	if n := len(a.pcs) - 1; n > 0 && !a.full {
 		cw := min(max(((H-macBar-10)/n-38)*16/9, 60), 220)
 		side = cw + 20
 		ch := cw*9/16 + 28
@@ -751,17 +779,17 @@ func (a *macApp) bigPage(b *builder) {
 			k++
 		}
 	}
-	pw, ph := W-side, H-macBar
+	pw, ph := W-side, H-top
 	if !d.live || d.pic.px == nil || !d.shown {
 		t := d.why
 		if t == "" {
 			t = "Connecting"
 		}
-		b.text(t, 0, macBar+ph/2-20, pw, 24, 700, cWhite).Mid = true
+		b.text(t, 0, top+ph/2-20, pw, 24, 700, cWhite).Mid = true
 		return
 	}
 	w, h := fit(d.pic.w, d.pic.h, pw, ph)
-	x, y := (pw-w)/2, macBar+(ph-h)/2
+	x, y := (pw-w)/2, top+(ph-h)/2
 	b.Shape = int(d.shape)
 	b.Els = append(b.Els, el{K: "pic", ID: bBig, Slot: a.slots[d], X: x, Y: y, W: w, H: h})
 	if d.guest {
@@ -923,6 +951,16 @@ func (a *macApp) press(id int) {
 		a.redo()
 	case bLock:
 		d.send(cLock, nil)
+	case bFull:
+		a.setFull()
+	case bUnfull:
+		a.unfull()
+		a.show("big")
+	case bAltTab:
+		a.opts.AltTab = !a.opts.AltTab
+		a.opts.save()
+		a.holdOn()
+		a.draw()
 	case bStart:
 		d.send(cKey, append(u16(0x5B, 0x5B), 1, 0))
 		d.send(cKey, append(u16(0x5B, 0x5B), 1, 1))
@@ -1382,10 +1420,15 @@ func (a *macApp) key(code int, down bool) {
 		}
 		return
 	}
-	_, again := a.held[code]
+	was, again := a.held[code]
 	if down && !again && k.vk == 'V' && a.holding(0x11) && !a.holding(0x10) && !a.holding(0x12) && a.give(a.big, true) {
 		a.eaten = k.vk // it's pressed there once they've arrived
 		return
+	}
+	if was, ok := a.held[55]; a.full && down && code == 48 && ok && was.vk == 0x11 { // Command+Tab is Alt+Tab there
+		a.sendKey(was, true)
+		a.held[55] = winKey{0x12, 0x38, 0}
+		a.sendKey(a.held[55], false)
 	}
 	if down {
 		a.held[code] = k
@@ -1393,6 +1436,7 @@ func (a *macApp) key(code int, down bool) {
 		if !again {
 			return
 		}
+		k = was // it may have become another one
 		delete(a.held, code)
 	}
 	a.sendKey(k, !down)
@@ -1444,6 +1488,7 @@ func (a *macApp) close() {
 		return
 	}
 	a.release()
+	a.unfull()
 	a.hidden = true
 	a.away.Store(true)
 	for _, d := range a.pcs {

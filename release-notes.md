@@ -1,2 +1,5 @@
-- **Mac:** once you've allowed both things under **Control this Mac**, Next Room closes and opens again by itself, so the mouse and keyboard work straight away. In 1.3 you could only look until you quit it and opened it again.
-- Nothing is different on Windows.
+- **Full screen:** open a computer and press **Full screen**. Its picture covers your whole screen, with no window edges, no taskbar and no menu bar.
+- **Every key goes to the other computer:** the Windows key, Alt+Tab and the rest no longer take you out. On a Mac, so do Command+Tab and Spotlight, once Next Room is allowed under Accessibility.
+- **Getting out:** push the mouse to the top of the screen and press **Exit full screen**.
+- **Alt+Tab here** (Command+Tab on a Mac): a switch in that same bar, off to start with. Turn it on to use Alt+Tab on the computer you're sitting at.
+- **Controlling a Mac:** Alt+Tab on your PC now switches between the Mac's apps.

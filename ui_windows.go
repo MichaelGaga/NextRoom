@@ -120,6 +120,10 @@ const (
 	idSaveName
 	idOwnName
 	idNewName
+	idFull
+	idUnfull
+	idAltTab
+	idFullName
 
 	idFound   = 200  // and up: PCs found on the network
 	idCard    = 1000 // and up: one of each per PC
@@ -190,6 +194,12 @@ type window struct {
 	asked    string        // the PC being asked
 	stop     chan struct{} // closes when the person cancels
 	todo     []func()      // for the window's own thread
+
+	full   bool // covering the whole screen
+	bar    bool // with the bar for leaving out
+	barAt  time.Time
+	fenced bool       // the mouse is kept on this screen
+	placed [11]uint32 // where the window was before
 
 	eaten       int
 	wakes       string // on the ready page: how likely Wake is to work
@@ -268,6 +278,9 @@ func (w *window) value(id int) string {
 }
 
 func (w *window) show(page string) {
+	if page != "big" {
+		w.unfull()
+	}
 	old := w.kids
 	w.kids, w.labels = map[int]uintptr{}, map[int]string{}
 	w.page = page
@@ -364,6 +377,18 @@ func (w *window) show(page string) {
 			pSetFocus.Call(w.kids[idPw])
 		}
 	case "big":
+		w.strip2.text, w.strip2.first, w.strip2.second = "", "", ""
+		if w.full {
+			w.button(idFullName, "")
+			w.button(idAltTab, w.altTabLabel())
+			w.button(idUnfull, "Exit full screen")
+			w.button(idShareA, "")
+			w.button(idShareB, "")
+			w.tellShare()
+			pSetFocus.Call(w.hwnd)
+			break
+		}
+		w.button(idFull, "Full screen")
 		w.button(idAll, "All PCs")
 		w.button(idDark, w.darkLabel())
 		w.button(idLock, "Lock")
@@ -376,7 +401,6 @@ func (w *window) show(page string) {
 		w.button(idSound, w.soundLabel())
 		w.button(idShareA, "")
 		w.button(idShareB, "")
-		w.strip2.text, w.strip2.first, w.strip2.second = "", "", ""
 		w.tellShare()
 		w.button(idLeave, "Disconnect")
 		if len(w.pcs) > 1 {
@@ -463,6 +487,10 @@ func (w *window) layout() {
 		w.put(idAsk, x+s(186), s(350), s(220), s(52))
 		w.put(idBack, x+s(422), s(350), s(110), s(52))
 	case "big":
+		if w.full {
+			w.putBar()
+		}
+		w.put(idFull, W-s(552), s(9), s(124), s(42))
 		w.put(idAll, s(12), s(9), s(100), s(42))
 		w.put(idLeave, W-s(146), s(9), s(134), s(42))
 		w.put(idCopy, W-s(288), s(9), s(132), s(42))
@@ -486,7 +514,7 @@ func (w *window) layout() {
 		ch := cw*9/16 + s(28)
 		for i := range w.pcs {
 			if w.kids[idSide+i] != 0 {
-				w.put(idSide+i, W-cw-s(10), s(barHeight)+s(10)+n*(ch+s(10)), cw, ch)
+				w.put(idSide+i, W-cw-s(10), w.top()+s(10)+n*(ch+s(10)), cw, ch)
 				n++
 			}
 		}
@@ -507,6 +535,14 @@ const (
 	stripHeight = 58
 )
 
+// top is how much the two rows of buttons take.
+func (w *window) top() int {
+	if w.full {
+		return 0
+	}
+	return w.s(barHeight)
+}
+
 // foot is how much the strip about files takes at the bottom, when there's something to say.
 func (w *window) foot() int {
 	if w.page == "big" && w.strip2.text != "" {
@@ -517,19 +553,19 @@ func (w *window) foot() int {
 
 // strip is the width of the column of mini windows beside the big picture.
 func (w *window) strip() int {
-	if len(w.pcs) < 2 {
+	if len(w.pcs) < 2 || w.full {
 		return 0
 	}
 	_, H := w.size()
 	n := len(w.pcs) - 1
-	most := ((H-w.foot()-w.s(barHeight)-w.s(10))/n - w.s(38)) * 16 / 9
+	most := ((H-w.foot()-w.top()-w.s(10))/n - w.s(38)) * 16 / 9
 	return min(max(most, w.s(60)), w.s(220)) + w.s(20)
 }
 
 // view is where the other PC's picture goes, keeping its shape.
 func (w *window) view(pw, ph int) (x, y, wd, h int) {
 	W, H := w.size()
-	top := w.s(barHeight)
+	top := w.top()
 	W -= w.strip()
 	H -= top + w.foot()
 	if pw == 0 || ph == 0 || W <= 0 || H <= 0 {
@@ -670,12 +706,10 @@ func (w *window) paint(dc uintptr, W, H int) {
 	}
 }
 
-func (w *window) paintBig(dc uintptr, W, H int) {
-	s, d := w.s, w.big
-	top := s(barHeight)
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	fill(dc, 0, 0, W, top, blue)
+// paintTop is the words in the two rows of buttons.
+func (w *window) paintTop(dc uintptr, W int, d *device) {
+	s := w.s
+	fill(dc, 0, 0, W, s(barHeight), blue)
 	line := d.why
 	if d.live {
 		line = d.speed()
@@ -683,8 +717,8 @@ func (w *window) paintBig(dc uintptr, W, H int) {
 	if time.Since(w.copied) < 3*time.Second {
 		line = "Copied. Paste it to me in the chat."
 	}
-	w.text(dc, d.label(), s(126), s(8), W-s(558), 18, 700, ink, 0x8020)
-	w.text(dc, line, s(126), s(32), W-s(558), 14, 400, ink, 0x8020)
+	w.text(dc, d.label(), s(126), s(8), W-s(692), 18, 700, ink, 0x8020)
+	w.text(dc, line, s(126), s(32), W-s(692), 14, 400, ink, 0x8020)
 	t := d.screenLine()
 	if t == "" {
 		t = d.deaf
@@ -695,6 +729,16 @@ func (w *window) paintBig(dc uintptr, W, H int) {
 	if t != "" {
 		x := s(12) + 7*s(controlWide+10) + s(4)
 		w.text(dc, t, x, s(62), W-x-s(12), 13, 600, ink, 0)
+	}
+}
+
+func (w *window) paintBig(dc uintptr, W, H int) {
+	s, d := w.s, w.big
+	top := w.top()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !w.full {
+		w.paintTop(dc, W, d)
 	}
 	if f := w.foot(); f > 0 {
 		H -= f
@@ -860,6 +904,10 @@ func (w *window) drawButton(d *drawItem) {
 		return
 	}
 	id := int(d.ID)
+	if id == idFullName {
+		w.drawFullName(d)
+		return
+	}
 	if id == idHost && w.page != "home" {
 		id = -1
 	}
@@ -875,6 +923,9 @@ func (w *window) drawButton(d *drawItem) {
 	default:
 		solid := d.ID == idAdd || d.ID == idUpdate || d.ID == idSaveName || d.ID == idConnect || d.ID == idDone || d.ID == idAgain || d.ID == idLeave || d.ID == idStop || d.ID == idAsk || d.ID == idAllow || d.ID == idShareA
 		bg := white
+		if d.ID == idUnfull {
+			bg = orange
+		}
 		fill(d.DC, 0, 0, W, H, ink)
 		if !solid {
 			if down {
@@ -951,6 +1002,15 @@ func (w *window) press(id int) {
 		if w.page != "wall" {
 			w.away()
 		}
+	case idFull:
+		w.setFull(true)
+	case idUnfull:
+		w.setFull(false)
+	case idAltTab:
+		w.flipAltTab()
+		pSetFocus.Call(w.hwnd)
+	case idFullName:
+		pSetFocus.Call(w.hwnd)
 	case idNap:
 		w.nap(w.big)
 	case idSend:
@@ -1406,10 +1466,13 @@ func (w *window) news() {
 			w.tellControls()
 			if r.Empty() {
 				pInvalidate.Call(w.hwnd, 0, 0)
+				if k := w.kids[idFullName]; k != 0 {
+					pInvalidate.Call(k, 0, 0)
+				}
 				continue
 			}
 			W, _ := w.size()
-			bar := rect{0, 0, int32(W), int32(w.s(barHeight))}
+			bar := rect{0, 0, int32(W), int32(w.top())}
 			pInvalidate.Call(w.hwnd, uintptr(unsafe.Pointer(&bar)), 0)
 			x, y, wd, h := w.view(pw, ph)
 			b := rect{int32(x + r.Min.X*wd/pw - 2), int32(y + r.Min.Y*h/ph - 2), int32(x + (r.Max.X*wd+pw-1)/pw + 2), int32(y + (r.Max.Y*h+ph-1)/ph + 2)}
@@ -1419,7 +1482,7 @@ func (w *window) news() {
 				pInvalidate.Call(w.hwnd, uintptr(unsafe.Pointer(&ptr)), 0)
 				w.oldPtr = ptr
 			}
-		case w.page == "big":
+		case w.page == "big" && w.kids[idSide+i] != 0:
 			pInvalidate.Call(w.kids[idSide+i], 0, 0)
 		}
 	}
@@ -1683,33 +1746,40 @@ func (w *window) handle(msg uint32, wp, lp uintptr) (uintptr, bool) {
 		}
 		return 0, true
 	case 0x100, 0x104, 0x101, 0x105: // keys
+		if w.grabbing() {
+			return 0, true // they came the other way
+		}
 		if inBig {
-			vk, sc, ext, up := int(wp), int(lp>>16&0xFF), int(lp>>24&1), int(msg&1)
-			if vk == w.eaten { // the rest of a paste that's waiting for its files
-				if up == 1 {
-					w.eaten = 0
-				}
-				return 0, true
-			}
-			if up == 0 && w.pasting(vk) && w.give(w.big, true) {
-				w.eaten = vk // it's pressed there once they've arrived
-				return 0, true
-			}
-			if up == 0 && vk != 0x10 && vk != 0x11 {
-				for _, m := range [][2]int{{0x10, 0x2A}, {0x11, 0x1D}} { // held since before this window had the keyboard
-					if _, there := w.held[m[0]]; !there && pressed(m[0]) {
-						w.held[m[0]] = [2]int{m[1], 0}
-						w.big.send(cKey, append(u16(m[0], m[1]), 0, 0))
-					}
-				}
-			}
-			if up == 1 {
-				delete(w.held, vk)
-			} else {
-				w.held[vk] = [2]int{sc, ext}
-			}
-			w.big.send(cKey, append(u16(vk, sc), byte(ext), byte(up)))
+			w.key(int(wp), int(lp>>16&0xFF), int(lp>>24&1), int(msg&1))
 			return 0, true
+		}
+	case 0x800A: // keys taken while full screen
+		if inBig && w.full {
+			w.key(int(wp), int(lp&0xFF), int(lp>>8&1), int(lp>>9&1))
+		}
+		return 0, true
+	case 0x113: // TIMER
+		if wp == 7 {
+			w.watchFull()
+			return 0, true
+		}
+	case 0x7E: // DISPLAYCHANGE
+		if w.full {
+			w.cover()
+		}
+	case 0x06: // ACTIVATE
+		if w.full {
+			grab.fresh.Store(true)
+			if wp&0xFFFF == 0 {
+				w.fence(false)
+			}
+		}
+	case 0x112: // SYSCOMMAND: no way out of full screen but the bar
+		switch wp & 0xFFF0 {
+		case 0xF000, 0xF010, 0xF030, 0xF100: // size, move, maximize, menu
+			return 0, w.full
+		case 0xF020, 0xF120: // minimize, restore
+			return 0, w.full && !w.altTab()
 		}
 	case 0x102, 0x106:
 		return 0, inBig
@@ -1740,6 +1810,7 @@ func (w *window) handle(msg uint32, wp, lp uintptr) (uintptr, bool) {
 			return 0, true
 		}
 		w.release()
+		w.unfull()
 		time.Sleep(30 * time.Millisecond)
 	case 0x24: // GETMINMAXINFO
 		if w == win && w.page != "clip" {
@@ -1752,6 +1823,34 @@ func (w *window) handle(msg uint32, wp, lp uintptr) (uintptr, bool) {
 		return 0, true
 	}
 	return 0, false
+}
+
+// key passes a key on to the PC in the big picture.
+func (w *window) key(vk, sc, ext, up int) {
+	if vk == w.eaten { // the rest of a paste that's waiting for its files
+		if up == 1 {
+			w.eaten = 0
+		}
+		return
+	}
+	if up == 0 && w.pasting(vk) && w.give(w.big, true) {
+		w.eaten = vk // it's pressed there once they've arrived
+		return
+	}
+	if up == 0 && vk != 0x10 && vk != 0x11 && !w.grabbing() {
+		for _, m := range [][2]int{{0x10, 0x2A}, {0x11, 0x1D}} { // held since before this window had the keyboard
+			if _, there := w.held[m[0]]; !there && pressed(m[0]) {
+				w.held[m[0]] = [2]int{m[1], 0}
+				w.big.send(cKey, append(u16(m[0], m[1]), 0, 0))
+			}
+		}
+	}
+	if up == 1 {
+		delete(w.held, vk)
+	} else {
+		w.held[vk] = [2]int{sc, ext}
+	}
+	w.big.send(cKey, append(u16(vk, sc), byte(ext), byte(up)))
 }
 
 func (w *window) point(msg uint32, x, y int) {
@@ -1964,7 +2063,7 @@ func pressed(vk int) bool { r, _, _ := pGetKeyState.Call(uintptr(vk)); return r&
 // pasting is true for Ctrl+V and Shift+Insert.
 func (w *window) pasting(vk int) bool {
 	_, again := w.held[vk]
-	ctrl, shift, alt := pressed(0x11), pressed(0x10), pressed(0x12)
+	ctrl, shift, alt := w.down(0x11), w.down(0x10), w.down(0x12)
 	return !again && !alt && (vk == 'V' && ctrl && !shift || vk == 0x2D && shift && !ctrl)
 }
 
@@ -2141,7 +2240,7 @@ func (w *window) soundLabel() string {
 // tellControls brings the buttons for that PC up to date.
 func (w *window) tellControls() {
 	for id, l := range map[int]string{idNap: w.napLabel(), idDark: w.darkLabel(), idSound: w.soundLabel()} {
-		if l != w.labels[id] {
+		if w.kids[id] != 0 && l != w.labels[id] {
 			w.labels[id] = l
 			pSetWindowText.Call(w.kids[id], u(l))
 			pInvalidate.Call(w.kids[id], 0, 0)

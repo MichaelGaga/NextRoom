@@ -1,5 +1,6 @@
 // The Mac window. It draws what macapp.go says and passes on what the person does.
 #import <Cocoa/Cocoa.h>
+#import <Carbon/Carbon.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/QuartzCore.h>
 #import <AudioToolbox/AudioToolbox.h>
@@ -410,6 +411,10 @@ static NSComparisonResult byRank(__kindof NSView *a, __kindof NSView *b, void *x
 @interface NRWindow : NSWindow
 @end
 @implementation NRWindow
+// Without edges, macOS wouldn't let it have the keyboard or the place under the menu bar.
+- (BOOL)canBecomeKeyWindow { return YES; }
+- (BOOL)canBecomeMainWindow { return YES; }
+- (NSRect)constrainFrameRect:(NSRect)r toScreen:(NSScreen *)s { return self.styleMask & NSWindowStyleMaskTitled ? [super constrainFrameRect:r toScreen:s] : r; }
 // While a PC is open big, shortcuts like Command+C and Command+Q are for it, not for this app.
 - (BOOL)performKeyEquivalent:(NSEvent *)e {
 	if ([self.firstResponder isKindOfClass:NRPicture.class] && e.type == NSEventTypeKeyDown) {
@@ -471,7 +476,7 @@ static NSImage *mark(void) {
 	entry(edit, @"Select All", @selector(selectAll:), @"a", nil);
 	entry(win, @"Close", @selector(performClose:), @"w", nil);
 	entry(win, @"Minimize", @selector(performMiniaturize:), @"m", nil);
-	entry(win, @"Full Screen", @selector(toggleFullScreen:), @"f", nil).keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagControl;
+	entry(win, @"Full Screen", @selector(full:), @"f", self).keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagControl;
 	for (NSMenu *m in @[app, edit, win]) [bar addItemWithTitle:m.title action:nil keyEquivalent:@""].submenu = m;
 	NSApp.mainMenu = bar;
 	NSApp.windowsMenu = win;
@@ -483,7 +488,7 @@ static NSImage *mark(void) {
 	window.title = @"Next Room";
 	window.releasedWhenClosed = NO;
 	window.contentMinSize = NSMakeSize(1000, 560);
-	window.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
+	window.collectionBehavior = NSWindowCollectionBehaviorFullScreenNone;
 	window.tabbingMode = NSWindowTabbingModeDisallowed;
 	window.delegate = self;
 	back = [[NRBack alloc] initWithFrame:NSMakeRect(0, 0, 1180, 750)];
@@ -511,6 +516,7 @@ static NSImage *mark(void) {
 }
 - (void)open:(id)s { goReopen(); }
 - (void)login:(id)s { goPress(127); }
+- (void)full:(id)s { goPress(138); }
 - (void)quit:(id)s { goPress(131); }
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)a hasVisibleWindows:(BOOL)v { if (!v || window.isMiniaturized) goReopen(); return NO; }
 - (BOOL)applicationSupportsSecureRestorableState:(NSApplication *)a { return YES; }
@@ -653,11 +659,85 @@ void nrAppear(int on) {
 		[window makeKeyAndOrderFront:nil];
 		[NSApp activateIgnoringOtherApps:YES];
 	} else {
-		if (window.styleMask & NSWindowStyleMaskFullScreen) [window toggleFullScreen:nil];
 		[window orderOut:nil];
 		[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory]; // out of the Dock, still in the menu bar
 	}
 }
+
+// ---- Full screen: one window over the menu bar, the Dock and every desktop.
+
+static NSRect wasAt;
+static NSWindowStyleMask wasStyle;
+static NSTimer *watching;
+static id outside;
+static BOOL held;
+static void *shortcuts; // macOS's own, while they're off
+
+static void rules(void) {
+	NSApplicationPresentationOptions o = NSApplicationPresentationDefault;
+	if (watching) o |= NSApplicationPresentationHideDock | NSApplicationPresentationHideMenuBar;
+	if (held) o |= NSApplicationPresentationDisableProcessSwitching | NSApplicationPresentationDisableHideApplication | NSApplicationPresentationDisableAppleMenu;
+	if (NSApp.presentationOptions != o) NSApp.presentationOptions = o;
+	if (held && !shortcuts) shortcuts = PushSymbolicHotKeyMode(kHIHotKeyModeAllDisabled); // works once this app may use the keyboard
+	else if (!held && shortcuts) { PopSymbolicHotKeyMode(shortcuts); shortcuts = NULL; }
+}
+
+static void keepIn(void) { // a click on another screen would take the keyboard away
+	if (!held || !NSApp.isActive) return;
+	NSPoint p = NSEvent.mouseLocation;
+	NSRect f = window.frame;
+	if (p.x >= NSMinX(f) && p.x <= NSMaxX(f) && p.y >= NSMinY(f) && p.y <= NSMaxY(f)) return;
+	CGFloat x = MIN(MAX(p.x, NSMinX(f) + 1), NSMaxX(f) - 2), y = MIN(MAX(p.y, NSMinY(f) + 1), NSMaxY(f) - 1);
+	CGWarpMouseCursorPosition(CGPointMake(x, NSMaxY(NSScreen.screens[0].frame) - y));
+	CGAssociateMouseAndMouseCursorPosition(true);
+}
+
+void nrHold(int on) {
+	if (held == !!on) return;
+	held = !!on;
+	rules();
+}
+
+int nrFull(int on) {
+	if (!on == !watching) return 0;
+	if (!on) {
+		[watching invalidate];
+		watching = nil;
+		if (outside) [NSEvent removeMonitor:outside];
+		outside = nil;
+		held = NO;
+		rules();
+		window.styleMask = wasStyle;
+		window.title = @"Next Room";
+		window.collectionBehavior = NSWindowCollectionBehaviorFullScreenNone;
+		[window setFrame:wasAt display:YES];
+		[window setFrameAutosaveName:@"main"];
+		[window makeKeyAndOrderFront:nil];
+		return 0;
+	}
+	NSScreen *s = window.screen ?: NSScreen.mainScreen;
+	wasAt = window.frame;
+	wasStyle = window.styleMask;
+	[window setFrameAutosaveName:@""]; // it should open the way it was, not like this
+	watching = [NSTimer timerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *t) {
+		NSRect f = window.screen.frame;
+		if (!NSIsEmptyRect(f) && !NSEqualRects(f, window.frame)) [window setFrame:f display:YES];
+		keepIn();
+		NSPoint p = NSEvent.mouseLocation;
+		f = window.frame;
+		goFull((int)(p.x - f.origin.x), (int)(NSMaxY(f) - p.y), NSApp.isActive && window.isKeyWindow, NSEvent.pressedMouseButtons != 0);
+	}];
+	[NSRunLoop.mainRunLoop addTimer:watching forMode:NSRunLoopCommonModes];
+	outside = [NSEvent addGlobalMonitorForEventsMatchingMask:NSEventMaskMouseMoved handler:^(NSEvent *e) { keepIn(); }];
+	rules();
+	window.styleMask = NSWindowStyleMaskBorderless;
+	window.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenNone;
+	[window setFrame:s.frame display:YES];
+	[window makeKeyAndOrderFront:nil];
+	if (@available(macOS 12.0, *)) return (int)ceil(s.safeAreaInsets.top);
+	return 0;
+}
+
 int nrFront(void) {
 	__block BOOL f = NO;
 	if (NSThread.isMainThread) return NSApp.isActive && window.isKeyWindow;

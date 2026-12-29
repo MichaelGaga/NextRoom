@@ -17,6 +17,8 @@ void nrPick(const char *title, int id);
 void nrReveal(const char *dir);
 void nrAppear(int on);
 int nrFront(void);
+int nrFull(int on);
+void nrHold(int on);
 void nrNotify(const char *title, const char *text);
 void nrQuit(void);
 int nrPad(int slot, uint8_t *out);

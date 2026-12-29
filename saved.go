@@ -97,6 +97,7 @@ type options struct {
 	Stays bool // no updates
 	Ran   int  // the last version that ran
 
+	AltTab bool `json:",omitempty"` // in full screen, Alt+Tab stays with this computer
 	Shares bool `json:",omitempty"` // others can control this Mac
 }
 

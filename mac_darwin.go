@@ -2,7 +2,7 @@ package main
 
 /*
 #cgo CFLAGS: -x objective-c -fobjc-arc -O2 -mmacosx-version-min=13.0 -Wno-deprecated-declarations
-#cgo LDFLAGS: -framework Cocoa -framework Metal -framework QuartzCore -framework AudioToolbox -framework GameController -framework CoreHaptics -mmacosx-version-min=13.0
+#cgo LDFLAGS: -framework Cocoa -framework Carbon -framework Metal -framework QuartzCore -framework AudioToolbox -framework GameController -framework CoreHaptics -mmacosx-version-min=13.0
 #include <stdlib.h>
 #include "mac_darwin.h"
 #include "host_darwin.h"
@@ -248,6 +248,8 @@ func goPicked(n C.int, paths *C.char) {
 func (macShell) reveal(dir string) { lent(func(p []*C.char) { C.nrReveal(p[0]) }, dir) }
 func (macShell) appear(on bool)    { C.nrAppear(C.int(b2i(on))) }
 func (macShell) front() bool       { return C.nrFront() != 0 }
+func (macShell) full(on bool) int  { return int(C.nrFull(C.int(b2i(on)))) }
+func (macShell) hold(on bool)      { C.nrHold(C.int(b2i(on))) }
 func (macShell) notify(title, text string) {
 	lent(func(p []*C.char) { C.nrNotify(p[0], p[1]) }, title, text)
 }
@@ -319,6 +321,9 @@ func goFocus(on C.int) {
 
 //export goClose
 func goClose() { mac.close() }
+
+//export goFull
+func goFull(x, y, front, busy C.int) { mac.watchFull(int(x), int(y), front != 0, busy != 0) }
 
 //export goReopen
 func goReopen() {

@@ -2,12 +2,15 @@ package main
 
 import (
 	"encoding/binary"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sync"
 	"testing"
 	"time"
+	"unsafe"
 )
 
 // These try the parts that only real Windows has. They install a driver and black out the
@@ -201,4 +204,125 @@ func TestRealSound(t *testing.T) {
 	if hz := float64(ups) / max(secs, 0.1); secs < 3 || hz < 430 || hz > 450 {
 		t.Error("that isn't what was played")
 	}
+}
+
+// The whole thing on real Windows, with keys pressed the way a program can press them.
+func TestRealFull(t *testing.T) {
+	onlyReal(t)
+	runtime.LockOSThread()
+	loadPointers()
+	note := exec.Command("notepad.exe") // something for Alt+Tab to go to
+	note.Start()
+	time.Sleep(2 * time.Second)
+	defer func() { note.Process.Kill(); win = nil }()
+	win = makeWindow("Next Room", 0, 0x00CF0000, 1180, 780)
+	w := win
+	w.tray = &tray{}
+	d := newDevice("10.0.0.1", "x")
+	d.live = true
+	w.pcs, w.big = []*device{d}, d
+	w.show("big")
+	pump := func(long time.Duration) {
+		var m message
+		for end := time.Now().Add(long); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			for {
+				if r, _, _ := pPeekMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0, 1); r == 0 {
+					break
+				}
+				pTranslateMessage.Call(uintptr(unsafe.Pointer(&m)))
+				pDispatchMessage.Call(uintptr(unsafe.Pointer(&m)))
+			}
+		}
+	}
+	front := func() bool { f, _, _ := pForeground.Call(); return f == w.hwnd }
+	tap := func(vks ...int) {
+		for up := 0; up < 2; up++ {
+			for i := range vks {
+				vk := vks[i]
+				if up == 1 {
+					vk = vks[len(vks)-1-i]
+				}
+				in := input{kind: 1}
+				*(*uint16)(unsafe.Pointer(&in.data)) = uint16(vk)
+				*(*uint32)(unsafe.Pointer(&in.data[4])) = uint32(up * 2)
+				if err := inject(in); err != nil {
+					t.Fatal(err)
+				}
+				pump(60 * time.Millisecond)
+			}
+		}
+		pump(1200 * time.Millisecond)
+	}
+	toFront := user32.NewProc("SetForegroundWindow")
+	bring := func() {
+		for i := 0; i < 20 && !front(); i++ {
+			tap(0x12) // Windows lets a window come forward after a key
+			toFront.Call(w.hwnd)
+			pump(200 * time.Millisecond)
+		}
+	}
+	pShowWindow.Call(w.hwnd, 3)
+	bring()
+	if !front() {
+		t.Skip("this Windows doesn't let the window come forward")
+	}
+	w.setFull(true)
+	var mu sync.Mutex
+	var got []string
+	was := grab.passItOn
+	grab.passItOn = func(vk, sc, ext int, up bool) {
+		mu.Lock()
+		got = append(got, fmt.Sprintf("%x", vk))
+		mu.Unlock()
+		was(vk, sc, ext, up)
+	}
+	pump(500 * time.Millisecond)
+	var r rect
+	pGetWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r)))
+	at, _, _ := user32.NewProc("WindowFromPoint").Call(uintptr(uint32(r.R/2)) | uintptr(uint32(r.B-5))<<32)
+	t.Log("covers", r, "screen", w.screen(), "hook", grab.working, "in front at the bottom:", at == w.hwnd)
+	if r != w.screen() || at != w.hwnd {
+		t.Error("it doesn't cover the screen")
+	}
+	for _, k := range [][]int{{0x5B}, {0x12, 9}, {0x5B, 'D'}, {0x11, 0x1B}, {0x12, 0x1B}, {0x5B, 'E'}, {0x5B, 9}, {0x12, 0x73}, {0x12, 0x20}} {
+		mu.Lock()
+		got = nil
+		mu.Unlock()
+		tap(k...)
+		mu.Lock()
+		if !front() || len(got) != 2*len(k) {
+			t.Errorf("%x: still in front %v, the other PC got %v", k, front(), got)
+		}
+		mu.Unlock()
+		bring()
+	}
+	w.flipAltTab()
+	mu.Lock()
+	got = nil
+	mu.Unlock()
+	tap(0x12, 9)
+	mu.Lock()
+	t.Log("Alt+Tab here: on. Still in front:", front(), "the other PC got", got)
+	if front() {
+		t.Error("Alt+Tab didn't get out")
+	}
+	mu.Unlock()
+	w.flipAltTab()
+	bring()
+	w.setFull(false)
+	pump(500 * time.Millisecond)
+	z, _, _ := user32.NewProc("IsZoomed").Call(w.hwnd)
+	pGetWindowRect.Call(w.hwnd, uintptr(unsafe.Pointer(&r)))
+	t.Log("afterwards", r, "maximized", z != 0)
+	if z == 0 {
+		t.Error("it didn't go back to how it was")
+	}
+	w.setFull(true)
+	bring()
+	tap(0x5B, 'L') // only to know
+	pump(3 * time.Second)
+	h, _, _ := pOpenInputDesktop.Call(0, 0, 0x10000000)
+	t.Log("after Win+L: front", front(), "desktop open", h != 0)
+	w.unfull()
+	pDestroyWindow.Call(w.hwnd)
 }

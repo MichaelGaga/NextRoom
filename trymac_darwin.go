@@ -5,6 +5,10 @@ package main
 /*
 void nrTry(int what, int a, int b, int c, const char *s);
 int nrTryPost(void);
+char *nrTryWhere(void);
+void nrhKey(int code, int on);
+void nrhMove(int x, int y);
+void nrhButton(int b, int on);
 */
 import "C"
 
@@ -79,6 +83,22 @@ func init() {
 			case "say":
 				macShell{}.later(func() {
 					fmt.Println("script:", l, "| page", mac.page, "| copied", len(macShell{}.read().clip), macShell{}.read().files, "| big", mac.big != nil, "| front", macShell{}.front())
+				})
+			case "hold", "let": // real keys, as from a keyboard
+				for _, k := range f[1:] {
+					fmt.Sscan(k, &x)
+					C.nrhKey(C.int(x), C.int(b2i(w == "hold")))
+					time.Sleep(80 * time.Millisecond)
+				}
+			case "move": // the real mouse, in thousandths of the screen
+				fmt.Sscan(strings.Join(f[1:], " "), &x, &y)
+				C.nrhMove(C.int(x*65535/1000), C.int(y*65535/1000))
+			case "tap":
+				C.nrhButton(0, 1)
+				C.nrhButton(0, 0)
+			case "where":
+				macShell{}.later(func() {
+					fmt.Println("script:", l, taken(C.nrTryWhere()), "bar", mac.bar, "full", mac.full, mac.W, mac.H)
 				})
 			case "may":
 				macShell{}.later(func() {
