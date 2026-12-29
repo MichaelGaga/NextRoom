@@ -12,11 +12,16 @@ codesign --force --sign - --identifier com.michaelgaga.nextroom out/Try.app
 open -a TextEdit; sleep 4
 rm -rf "$HOME/Library/Application Support/Next Room"
 cat > full.txt <<'X'
-wait 800
+wait 2500
+shot shots/39-start.png
+move 557 441
+tap
+wait 700
 into 1
 type 10.77.0.20
 into 2
 type pass-a
+shot shots/39-typed.png
 press Connect
 wait 4000
 where before
