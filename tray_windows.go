@@ -187,27 +187,13 @@ func other() (stay bool) {
 	return true
 }
 
-// park disconnects every PC while nobody's looking, so none of them says it's being
-// watched all day. Files on their way have a connection of their own and carry on.
-func (d *device) park(on bool) {
-	d.mu.Lock()
-	same := d.parked == on
-	d.parked = on
-	d.mu.Unlock()
-	if same {
-		return
-	}
-	if on {
-		d.hangUp()
-	} else {
-		d.poke()
-	}
-}
-
 func (t *tray) hide() {
 	win.release()
 	pShowWindow.Call(win.hwnd, 0)
 	t.park(true)
+	if win.page == "big" || win.page == "wall" {
+		win.show("wall")
+	}
 	if !t.opts.Told {
 		t.opts.Told = true
 		t.opts.save()
@@ -218,8 +204,10 @@ func (t *tray) hide() {
 func (t *tray) park(on bool) {
 	t.parked = on
 	t.away.Store(on)
-	for _, d := range win.pcs {
-		d.park(on)
+	if on { // nobody's looking, so none of them should say it's being watched all day
+		for _, d := range win.pcs {
+			d.leave()
+		}
 	}
 }
 

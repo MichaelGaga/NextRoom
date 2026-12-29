@@ -55,3 +55,29 @@ func TestStartWithWindows(t *testing.T) {
 		t.Fatal("can't be unticked")
 	}
 }
+
+// Opening the app must leave every PC alone until it's pressed.
+func TestOpensUnconnected(t *testing.T) {
+	t.Setenv("APPDATA", t.TempDir())
+	a, b := newDevice("127.0.0.31", "one"), newDevice("127.0.0.32", "two")
+	a.Keep, b.Keep, b.asleep = true, true, true
+	defer resting.Delete(b.Addr)
+	if err := save([]*device{a, b}); err != nil {
+		t.Fatal(err)
+	}
+	ds := loadSaved()
+	if len(ds) != 2 || !ds[0].off || ds[0].why != notConnected || ds[0].doing() != "Connect" {
+		t.Fatal("it would connect", ds)
+	}
+	if ds[1].off || !ds[1].asleep { // already left alone, until Wake
+		t.Fatal("the sleeping one", ds[1].off)
+	}
+	ds[0].join()
+	if ds[0].off || ds[0].doing() != "Disconnect" {
+		t.Fatal("pressing it does nothing")
+	}
+	ds[0].leave()
+	if !ds[0].off || ds[0].doing() != "Connect" {
+		t.Fatal("it stays connected")
+	}
+}

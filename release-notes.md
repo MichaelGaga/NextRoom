@@ -1,1 +1,2 @@
-- Hear the PC you have open big. **Mute** switches its sound off here, and Next Room remembers that for each PC.
+- Next Room no longer connects to your PCs by itself when you open it. Press a PC's picture to connect and control it, or **Connect** for just its live picture.
+- Closing the window disconnects them, and opening it again from the tray starts the same way.

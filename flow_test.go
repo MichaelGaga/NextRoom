@@ -491,13 +491,18 @@ func TestSeveral(t *testing.T) {
 	ds[2].hangUp()
 	until("found again after moving", func() bool { return live(ds[2]) && saved && strings.HasSuffix(ds[2].Addr, ".12") })
 
-	ds[1].set(func() { ds[1].off = true })
-	ds[1].hangUp()
+	ds[1].leave()
 	until("disconnected", func() bool {
 		ds[1].mu.Lock()
 		defer ds[1].mu.Unlock()
-		return !ds[1].live && ds[1].why == "Disconnected"
+		return !ds[1].live && ds[1].why == notConnected
 	})
+	time.Sleep(300 * time.Millisecond)
+	if live(ds[1]) {
+		t.Error("it came back by itself")
+	}
+	ds[1].join()
+	until("back when it's pressed", func() bool { return live(ds[1]) })
 	for _, d := range append(ds, bad) {
 		d.set(func() { d.closed, d.off = true, false })
 		d.hangUp()

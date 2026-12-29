@@ -633,7 +633,9 @@ func (w *window) paint(dc uintptr, W, H int) {
 			x, y, cw, ch := w.card(i)
 			d.mu.Lock()
 			name, line := d.label(), "Live. Press the picture to control it"
-			if !d.live {
+			if d.off && d.stuck == "" {
+				line = "Press the picture to control it"
+			} else if !d.live {
 				line = d.why
 			} else if d.locked {
 				line = "Locked. Press the picture to sign in"
@@ -936,9 +938,9 @@ func (w *window) press(id int) {
 	case id >= idCard && id < idCard+maxPCs:
 		d := w.pcs[id-idCard]
 		d.mu.Lock()
-		idle := d.off || d.stuck != ""
+		stuck := d.stuck != ""
 		d.mu.Unlock()
-		if idle {
+		if stuck {
 			w.flip(d)
 		} else {
 			w.open(d)
@@ -1136,6 +1138,12 @@ func (w *window) press(id int) {
 
 func (w *window) open(d *device) {
 	w.release()
+	d.mu.Lock()
+	off := d.off
+	d.mu.Unlock()
+	if off {
+		d.join()
+	}
 	w.big = d
 	w.show("big")
 	w.give(d, false)
@@ -1143,7 +1151,7 @@ func (w *window) open(d *device) {
 
 func (w *window) flip(d *device) {
 	d.mu.Lock()
-	stuck, why, wake := d.stuck, d.why, d.canWake()
+	stuck, why, wake, off := d.stuck, d.why, d.canWake(), d.off
 	d.mu.Unlock()
 	if stuck == "" && wake && w.page == "wall" {
 		d.wakeUp()
@@ -1155,14 +1163,11 @@ func (w *window) flip(d *device) {
 		w.show("add")
 		return
 	}
-	d.set(func() {
-		d.off, d.dark = !d.off, false
-		d.why = "Connecting"
-		if d.off {
-			d.why = "Disconnected"
-		}
-	})
-	d.hangUp()
+	if off {
+		d.join()
+	} else {
+		d.leave()
+	}
 	if w.page == "wall" {
 		w.show("wall")
 	}
@@ -1374,7 +1379,6 @@ func (w *window) use(addr, pw string, keep bool) {
 // start ties a device to this window.
 func (w *window) start(d *device) *device {
 	hwnd := w.hwnd
-	d.parked = w.tray != nil && w.tray.parked
 	d.redraw = func(d *device, r image.Rectangle) {
 		w.mu.Lock()
 		if old, ok := w.dirty[d]; ok && (old.Empty() || r.Empty()) {

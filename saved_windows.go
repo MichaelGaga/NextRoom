@@ -69,6 +69,7 @@ func loadSaved() []*device {
 		if d.asleep {
 			resting.Store(d.Addr, true)
 		}
+		d.off, d.why = !d.asleep, notConnected
 		if err != nil || pw == "" {
 			d.secret = p.Secret
 			d.stuck, d.why = "wrong", "Its saved password can't be read"

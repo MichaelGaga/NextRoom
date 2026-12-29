@@ -12,7 +12,7 @@ import (
 )
 
 // A push to GitHub that raises this becomes a release, and every PC updates to it.
-var version = "1.1"
+var version = "1.2"
 
 // device is one of the PCs this one controls: its live picture and where things stand.
 type device struct {
@@ -28,7 +28,7 @@ type device struct {
 
 	full    bool
 	live    bool
-	off     bool   // the person pressed Disconnect
+	off     bool   // not connected until the person presses it
 	closed  bool   // forgotten, or the app is closing
 	why     string // what to tell the person when it isn't live
 	stuck   string // needs a new password before trying again
@@ -66,7 +66,6 @@ type device struct {
 	views   int         // how often its picture has opened or closed
 	shake   [][3]byte   // motors to run here, for the one reading the controllers
 	again   time.Time   // when it was told to restart
-	parked  bool        // nobody's looking, so it's not connected for now
 	asleep  bool        // put to sleep on purpose, so it's left alone
 	waking  time.Time   // since when
 	unwoken bool        // and it didn't work
@@ -135,8 +134,6 @@ func (d *device) run() {
 		off, stuck, closed := d.off, d.stuck, d.closed
 		if d.asleep {
 			off, d.why = true, "Asleep"
-		} else if d.parked {
-			off, d.why = true, "Connecting"
 		}
 		d.mu.Unlock()
 		if closed {
@@ -187,7 +184,7 @@ func (d *device) run() {
 			continue
 		}
 		d.mu.Lock()
-		late := d.off || d.closed || d.parked || d.asleep
+		late := d.off || d.closed || d.asleep
 		d.mu.Unlock()
 		if late { // it was called off in the meantime
 			l.c.Close()
@@ -228,7 +225,7 @@ func (d *device) run() {
 				d.why = "Someone pressed Stop on that PC"
 			}
 			if d.off {
-				d.why = "Disconnected"
+				d.why = notConnected
 			}
 		})
 		if stopped {
@@ -474,6 +471,26 @@ func (d *device) view(full bool) {
 	if !same {
 		d.send(cView, []byte{b2i(full)})
 	}
+}
+
+const notConnected = "Not connected"
+
+// leave disconnects until the person presses it again. That's also how every PC starts out
+// when Next Room opens. Files on their way have a connection of their own and carry on.
+func (d *device) leave() {
+	d.set(func() {
+		if !d.asleep && d.stuck == "" {
+			d.off, d.why = true, notConnected
+		}
+		d.dark, d.lost, d.waking = false, false, time.Time{}
+	})
+	d.hangUp()
+}
+
+// join connects to a PC that was left alone.
+func (d *device) join() {
+	d.set(func() { d.off, d.why = false, "Connecting" })
+	d.poke()
 }
 
 func (d *device) hangUp() {
