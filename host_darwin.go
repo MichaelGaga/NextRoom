@@ -304,6 +304,7 @@ func (s *macScreen) pointer() (byte, int, int) {
 
 func hostHands(v *visit) {
 	keys, buttons := map[int]bool{}, map[byte]bool{}
+	var tabs switcher
 	defer func() { // let go of everything
 		for k := range keys {
 			C.nrhKey(C.int(k), 0)
@@ -372,12 +373,14 @@ func hostHands(v *visit) {
 			if !ok {
 				break
 			}
-			if up {
-				delete(keys, code)
-			} else {
-				keys[code] = true
+			for _, p := range tabs.key(code, !up) {
+				if p[1] == 0 {
+					delete(keys, p[0])
+				} else {
+					keys[p[0]] = true
+				}
+				C.nrhKey(C.int(p[0]), C.int(p[1]))
 			}
-			C.nrhKey(C.int(code), C.int(b2i(!up)))
 		case k == cLock: // Control+Command+Q
 			for _, on := range []int{1, 0} {
 				for _, c := range [][3]int{{59, 55, 12}, {12, 55, 59}}[1-on] {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"strings"
@@ -84,5 +85,18 @@ func TestMacKeys(t *testing.T) {
 		if macKeys[i].vk != vk {
 			t.Error(i)
 		}
+	}
+}
+
+func TestSwitcher(t *testing.T) {
+	var s switcher
+	got := ""
+	for _, k := range [][2]int{{58, 1}, {48, 1}, {48, 0}, {58, 1}, {56, 1}, {48, 1}, {48, 0}, {56, 0}, {58, 0}, {48, 1}, {48, 0}, {58, 1}, {0, 1}, {0, 0}, {58, 0}} {
+		for _, p := range s.key(k[0], k[1] == 1) {
+			got += fmt.Sprint(p)
+		}
+	}
+	if want := "[58 1][58 0][55 1][48 1][48 0][56 1][48 1][48 0][56 0][55 0][48 1][48 0][58 1][0 1][0 0][58 0]"; got != want {
+		t.Error(got)
 	}
 }

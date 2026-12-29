@@ -14,7 +14,7 @@ import (
 
 // The numbers mac_darwin.m has to know.
 func TestMacNumbers(t *testing.T) {
-	if bAtLogin != 127 || bQuit != 131 || bBig != 132 {
+	if bAtLogin != 127 || bQuit != 131 || bBig != 132 || bFull != 138 {
 		t.Fatal(bAtLogin, bQuit, bBig)
 	}
 }
@@ -33,6 +33,8 @@ type paper struct {
 	files  []string
 	up     bool
 	gone   bool
+	covers bool
+	holds  bool
 }
 
 func (p *paper) later(f func())                                 { p.do <- f }
@@ -50,6 +52,8 @@ func (p *paper) writeFiles(l []string) error { p.files = l; p.board.seq++; retur
 func (p *paper) pick(string, func([]string)) {}
 func (p *paper) reveal(string)               {}
 func (p *paper) appear(on bool)              { p.up = on }
+func (p *paper) full(on bool) int            { p.covers = on; return 0 }
+func (p *paper) hold(on bool)                { p.holds = on }
 func (p *paper) front() bool                 { return true }
 func (p *paper) notify(string, string)       {}
 func (p *paper) quit()                       { p.gone = true }
@@ -152,6 +156,58 @@ func TestMacApp(t *testing.T) {
 	mu.Unlock()
 	a.focus(false)
 	until("Shift let go", func() bool { mu.Lock(); defer mu.Unlock(); return len(keys) > 0 && keys[len(keys)-2] == 1 })
+	mu.Lock()
+	keys = nil
+	mu.Unlock()
+	a.press(bFull)
+	pic := func() (r el) {
+		for _, e := range p.shown.Els {
+			if e.K == "pic" {
+				r = e
+			}
+		}
+		return
+	}
+	if e := pic(); !p.covers || !p.holds || !p.says(barSays) || !p.says("Exit full screen") || p.says("Disconnect") || e.W != a.W && e.H != a.H {
+		t.Error("full screen", p.covers, p.holds, e)
+	}
+	a.key(55, true) // Command+Tab
+	a.key(48, true)
+	a.key(48, false)
+	a.key(55, false)
+	until("Alt+Tab there", func() bool { mu.Lock(); defer mu.Unlock(); return strings.Count(string(keys), "k") >= 6 })
+	mu.Lock()
+	if w := want(k(0x11, 0x1D, 0), k(0x11, 0x1D, 1), k(0x12, 0x38, 0), k(9, 0x0F, 0), k(9, 0x0F, 1), k(0x12, 0x38, 1)); string(keys) != w {
+		t.Errorf("%q\n%q", keys, w)
+	}
+	mu.Unlock()
+	a.barAt = time.Time{}
+	a.watchFull(500, 400, true, false)
+	if p.says("Exit full screen") {
+		t.Error("the bar stays")
+	}
+	a.watchFull(500, 0, true, false)
+	a.barAt = a.barAt.Add(-time.Second)
+	a.watchFull(500, 0, true, false)
+	if !p.says("Exit full screen") {
+		t.Error("no way out")
+	}
+	a.press(bAltTab)
+	if p.holds || !p.says("Command+Tab here: on") {
+		t.Error("still held")
+	}
+	a.press(bAltTab)
+	a.press(bUnfull)
+	if p.covers || p.holds || !p.says("Disconnect") {
+		t.Error("still full")
+	}
+	a.press(bFull)
+	a.press(bAll)
+	if p.covers || a.full {
+		t.Error("full without a picture")
+	}
+	a.press(bCard)
+	until("big again", func() bool { return p.shown.Page == "big" && p.says("pictures a second") })
 	a.press(bCopy)
 	if !strings.Contains(fromWide(p.wrote[clipText]), "Next Room "+version) {
 		t.Error("copy speed", p.wrote)

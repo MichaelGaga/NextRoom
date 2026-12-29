@@ -36,3 +36,11 @@ void nrTry(int what, int a, int b, int c, const char *s) {
 }
 
 int nrTryPost(void) { return CGPreflightPostEventAccess(); }
+
+char *nrTryWhere(void) {
+	NSWindow *w = nil;
+	for (NSWindow *x in NSApp.windows) if ([x.title isEqual:@"Next Room"]) w = x;
+	NSString *s = [NSString stringWithFormat:@"window %@ screen %@ key %d active %d rules %lx front app %@ style %lx mouse %@", NSStringFromRect(w.frame), NSStringFromRect(w.screen.frame), w.isKeyWindow, NSApp.isActive,
+		(unsigned long)NSApp.presentationOptions, NSWorkspace.sharedWorkspace.frontmostApplication.localizedName, (unsigned long)w.styleMask, NSStringFromPoint(NSEvent.mouseLocation)];
+	return strdup(s.UTF8String);
+}

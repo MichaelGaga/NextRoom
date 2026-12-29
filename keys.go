@@ -45,6 +45,44 @@ func toMacKey(vk, scan int, ext bool) (int, bool) {
 	return c, ok
 }
 
+// switcher makes Alt+Tab the Mac's own Command+Tab, for as long as Alt is held.
+type switcher struct {
+	alt map[int]bool
+	on  bool
+}
+
+// key gives the keys to press instead, each with whether it goes down.
+func (s *switcher) key(code int, down bool) (l [][2]int) {
+	if s.alt == nil {
+		s.alt = map[int]bool{}
+	}
+	switch {
+	case code == 58 || code == 61:
+		if down {
+			s.alt[code] = true
+			if s.on {
+				return nil
+			}
+			break
+		}
+		delete(s.alt, code)
+		if s.on {
+			if len(s.alt) > 0 {
+				return nil
+			}
+			s.on = false
+			return [][2]int{{55, 0}}
+		}
+	case code == 48 && down && !s.on && len(s.alt) > 0:
+		s.on = true
+		for c := range s.alt {
+			l = append(l, [2]int{c, 0})
+		}
+		return append(l, [2]int{55, 1}, [2]int{48, 1})
+	}
+	return [][2]int{{code, b2int(down)}}
+}
+
 func b2int(b bool) int { return int(b2i(b)) }
 
 var fromWin = func() map[[2]int]int {
