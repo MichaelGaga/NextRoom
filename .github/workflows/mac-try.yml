@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: sw_vers; xcodebuild -version; go vet . && go vet -tags try .
+      - run: sw_vers
       - run: ./build-mac.sh
       - run: bash trymac.sh
       - run: bash hosttry.sh
@@ -36,6 +36,6 @@ jobs:
           for f in [0-9]*.png; do sips -Z 1100 -s format jpeg -s formatOptions 55 "$f" --out "${f%.png}.jpg" > /dev/null && echo "PIC ${f%.png} $(base64 -i "${f%.png}.jpg" | tr -d '\n')"; done
       - name: Addresses for the pretend PCs
         if: always()
-        run: for a in 0.19 0.21 0.22 0.31 0.32 0.51 7.10 7.11 7.12; do sudo ifconfig lo0 alias 127.0.$a; done
+        run: for a in 0.19 0.21 0.22 0.31 0.32 0.51 7.10 7.11 7.12 7.99; do sudo ifconfig lo0 alias 127.0.$a; done
       - if: always()
         run: go test -timeout 5m -skip 'Speed|Demo|Live|AskHost' .

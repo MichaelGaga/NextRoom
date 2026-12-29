@@ -7,7 +7,7 @@ for n in "Study PC" "Lounge laptop" "Garage PC"; do sips -z 1080 1920 shots/desk
 go test -c -o out/demo.test .
 NRT_DEMO=$PWD/demo NRT_THERE= out/demo.test -test.run TestDemo -test.timeout 10m > shots/demo.txt 2>&1 &
 cp -R "out/Next Room.app" out/Try.app
-go build -tags try -o out/Try.app/Contents/MacOS/NextRoom .
+rm -f out/Try.app/Contents/MacOS/NextRoom; go build -tags try -o out/Try.app/Contents/MacOS/NextRoom .
 codesign --force --sign - --identifier com.michaelgaga.nextroom --requirements '=designated => identifier "com.michaelgaga.nextroom"' out/Try.app
 sleep 4
 rm -rf "$HOME/Library/Application Support/Next Room"
