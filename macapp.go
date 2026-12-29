@@ -173,6 +173,7 @@ type macApp struct {
 	bar      bool   // with the bar for leaving out
 	barAt    time.Time
 	notch    int
+	asRight  bool // the click that's down is a right click
 
 	mu              sync.Mutex
 	dirty           map[*device]image.Rectangle
@@ -1461,6 +1462,19 @@ func (a *macApp) mouse(x, y, button int, down bool) {
 	}
 	at := func(v int) int { return min(max(v, 0), 65535) }
 	a.big.send(cMove, u16(at(x), at(y)))
+	if button == 0 && down { // Control and a click is a right click on a Mac
+		a.asRight = false
+		for _, c := range []int{59, 62} {
+			if k, ok := a.held[c]; ok {
+				a.asRight = true
+				a.sendKey(k, true)
+				delete(a.held, c)
+			}
+		}
+	}
+	if button == 0 && a.asRight {
+		button = 1
+	}
 	if button >= 0 && button < 3 {
 		a.big.send(cButton, []byte{byte(button), b2i(down)})
 	}

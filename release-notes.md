@@ -1,5 +1,2 @@
-- **Full screen:** open a computer and press **Full screen**. Its picture covers your whole screen, with no window edges, no taskbar and no menu bar.
-- **Every key goes to the other computer:** the Windows key, Alt+Tab and the rest no longer take you out. On a Mac, so do Command+Tab and Spotlight, once Next Room is allowed under Accessibility.
-- **Getting out:** push the mouse to the top of the screen and press **Exit full screen**.
-- **Alt+Tab here** (Command+Tab on a Mac): a switch in that same bar, off to start with. Turn it on to use Alt+Tab on the computer you're sitting at.
-- **Controlling a Mac:** Alt+Tab on your PC now switches between the Mac's apps.
+- **Clicking on a Mac you control:** a click is now a plain click. Until now the Mac took each one as a tiny drag, which could spoil clicks on icons and links.
+- **Clicking from a Mac:** Control and a click is now a right click on the other computer, like it is on the Mac itself. Command and a click still picks several things, like Ctrl does on a PC.

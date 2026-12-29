@@ -272,8 +272,13 @@ static const CGEventType ups[] = {kCGEventLeftMouseUp, kCGEventRightMouseUp, kCG
 static const CGEventType drags[] = {kCGEventLeftMouseDragged, kCGEventRightMouseDragged, kCGEventOtherMouseDragged};
 static const CGMouseButton names[] = {kCGMouseButtonLeft, kCGMouseButtonRight, kCGMouseButtonCenter};
 
+static CGPoint before; // where the last event was
+
 static void postMouse(CGEventType t, int b, int count) {
 	CGEventRef e = CGEventCreateMouseEvent(hands(), t, at, names[b]);
+	CGEventSetIntegerValueField(e, kCGMouseEventDeltaX, lround(at.x - before.x));
+	CGEventSetIntegerValueField(e, kCGMouseEventDeltaY, lround(at.y - before.y));
+	before = at;
 	if (count) CGEventSetIntegerValueField(e, kCGMouseEventClickState, count);
 	CGEventSetFlags(e, flags);
 	CGEventPost(kCGHIDEventTap, e);
@@ -285,7 +290,8 @@ void nrhMove(int x, int y) {
 	pthread_mutex_lock(&handLock);
 	at = CGPointMake(r.origin.x + x / 65535.0 * (r.size.width - 1), r.origin.y + y / 65535.0 * (r.size.height - 1));
 	int b = down[0] ? 0 : down[1] ? 1 : down[2] ? 2 : -1;
-	postMouse(b < 0 ? kCGEventMouseMoved : drags[b], b < 0 ? 0 : b, b < 0 ? 0 : clicks);
+	// A move to where it is already would turn every click into a drag.
+	if (b < 0 || fabs(at.x - before.x) >= 0.5 || fabs(at.y - before.y) >= 0.5) postMouse(b < 0 ? kCGEventMouseMoved : drags[b], b < 0 ? 0 : b, b < 0 ? 0 : clicks);
 	pthread_mutex_unlock(&handLock);
 }
 
