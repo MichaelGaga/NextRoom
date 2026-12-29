@@ -1,0 +1,47 @@
+size 1180 760
+wait 800
+shot shots/1-add.png
+into 1
+type 10.77.0.20
+into 2
+type pass-a
+shot shots/2-typed.png
+press Connect
+wait 5000
+say connected
+shot shots/3-big.png
+pic 50 50
+key 0 0 97
+key 8 1 99
+copy Hello from the Mac
+wait 1500
+pic 40 40
+key 9 1 118
+wheel 3
+wait 800
+shot shots/4-used.png
+press All PCs
+wait 1500
+shot shots/5-wall.png
+press Rename
+wait 600
+shot shots/6-name.png
+type Fight room
+key 36 0 13
+wait 800
+press Add a PC
+wait 1000
+into 1
+type 10.77.0.34
+into 2
+type wrong
+key 36 0 13
+wait 3000
+shot shots/7-wrong.png
+press Back
+wait 1000
+shot shots/8-wall.png
+size 1000 560
+wait 800
+shot shots/9-small.png
+say end

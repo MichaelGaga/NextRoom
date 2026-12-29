@@ -35,7 +35,7 @@ func TestReleases(t *testing.T) {
 			t.Error(order[i-1], order[i])
 		}
 	}
-	if (release{Version: version}).newer() || (release{Version: "0.9"}).newer() || !(release{Version: "999.0"}).newer() {
+	if (release{Version: version}).newer() || (release{Version: "0.9"}).newer() || !(release{Version: "999.0", Sum: "a", Mac: "a"}).newer() {
 		t.Error("newer")
 	}
 }
@@ -56,6 +56,7 @@ func TestVersionInResources(t *testing.T) {
 func TestLooker(t *testing.T) {
 	var mu sync.Mutex
 	exe, latest, asked := []byte("the new one"), "", 0
+	mine, _ := release{}.mine()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		defer mu.Unlock()
@@ -63,7 +64,7 @@ func TestLooker(t *testing.T) {
 		case r.URL.Path == "/latest/download/latest.json" && latest != "":
 			asked++
 			w.Write([]byte(latest))
-		case r.URL.Path == "/download/v999.1/NextRoom.exe":
+		case r.URL.Path == "/download/v999.1/"+mine:
 			w.Write(exe)
 		default:
 			w.WriteHeader(404)
@@ -113,7 +114,7 @@ func TestLooker(t *testing.T) {
 	say := func(v string, b []byte) {
 		h := sha256.Sum256(b)
 		mu.Lock()
-		latest = fmt.Sprintf(`{"Version":%q,"Sum":%q}`, v, hex.EncodeToString(h[:]))
+		latest = fmt.Sprintf(`{"Version":%q,"Sum":%[2]q,"Mac":%[2]q}`, v, hex.EncodeToString(h[:]))
 		asked = 0
 		mu.Unlock()
 	}

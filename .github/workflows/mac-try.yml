@@ -6,17 +6,27 @@ permissions:
   contents: read
 jobs:
   mac:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: sw_vers; xcodebuild -version; go vet .
-      - run: go test -timeout 5m -skip 'Speed|Demo|Live|AskHost' .
+      - run: sw_vers; xcodebuild -version; go vet . && go vet -tags try .
       - run: ./build-mac.sh
+      - if: always()
+        run: bash trymac.sh
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: mac
-          path: out/NextRoom-Mac.zip
+          name: shots-${{ matrix.os }}
+          path: |
+            shots
+            out/NextRoom-Mac.zip
+      - if: always()
+        run: go test -timeout 5m -skip 'Speed|Demo|Live|AskHost' .
