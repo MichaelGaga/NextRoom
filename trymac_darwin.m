@@ -34,3 +34,5 @@ void nrTry(int what, int a, int b, int c, const char *s) {
 	}
 	}
 }
+
+int nrTryPost(void) { return CGPreflightPostEventAccess(); }

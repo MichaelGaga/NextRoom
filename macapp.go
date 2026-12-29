@@ -194,7 +194,10 @@ func (a *macApp) begin() {
 	}
 	a.away.Store(a.hidden)
 	a.stays.Store(a.opts.Stays)
-	if len(a.pcs) > 0 {
+	if a.pw = keptPassword(); a.pw != "" && a.opts.Shares && !a.hidden {
+		a.show("share")
+		a.watchMay()
+	} else if len(a.pcs) > 0 {
 		a.show("wall")
 	} else {
 		a.search()
@@ -519,7 +522,7 @@ func (a *macApp) sharePage(b *builder) {
 	}
 	y := 220
 	if !look || !use {
-		b.text("Press Allow, then switch Next Room on in the list that opens. If your Mac says Next Room has to quit and open again, let it.", x, y, W-x-28, 15, 600, cRed)
+		b.text("Press Allow, then switch Next Room on in the list that opens. Once both are on, Next Room closes and opens again by itself.", x, y, W-x-28, 15, 600, cRed)
 		y += 48
 	}
 	list, _ := allowedPCs()
@@ -545,6 +548,34 @@ func (a *macApp) watchMay() {
 	}
 }
 
+// A new password is only shown on that page. The app has to start again while it's there, so
+// it's kept till the page is left.
+func passwordFile() string {
+	f, _ := savedFile()
+	return filepath.Join(filepath.Dir(f), "new-password")
+}
+
+func keepPassword(pw string) {
+	if pw == "" {
+		os.Remove(passwordFile())
+		return
+	}
+	os.WriteFile(passwordFile(), []byte(pw), 0o600)
+}
+
+func keptPassword() string {
+	s, err := os.Stat(passwordFile())
+	if err != nil {
+		return ""
+	}
+	b, _ := os.ReadFile(passwordFile())
+	if time.Since(s.ModTime()) > 30*time.Minute {
+		keepPassword("")
+		return ""
+	}
+	return string(b)
+}
+
 func (a *macApp) turnOn() {
 	pw, err := a.host.set()
 	if err == nil {
@@ -555,6 +586,7 @@ func (a *macApp) turnOn() {
 		return
 	}
 	a.pw = pw
+	keepPassword(pw)
 	a.opts.Shares, a.opts.Quits = true, false
 	a.opts.save()
 	if !atLogin() {
@@ -795,6 +827,7 @@ func (a *macApp) press(id int) {
 	case bTurnOff:
 		a.host.stop()
 		a.pw, a.opts.Shares = "", false
+		keepPassword("")
 		a.opts.save()
 		a.draw()
 	case bMayLook, bMayUse:
@@ -821,6 +854,7 @@ func (a *macApp) press(id int) {
 		a.show("add")
 	case bBack, bAll:
 		a.msg, a.pw = "", ""
+		keepPassword("")
 		if len(a.pcs) == 0 {
 			a.show("add")
 		} else {

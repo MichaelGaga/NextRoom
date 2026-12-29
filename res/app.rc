@@ -1,14 +1,14 @@
 1 ICON "res/icon.ico"
 1 24 "res/app.manifest"
 1 VERSIONINFO
-FILEVERSION 1,3,0,0
-PRODUCTVERSION 1,3,0,0
+FILEVERSION 1,4,0,0
+PRODUCTVERSION 1,4,0,0
 BEGIN
  BLOCK "StringFileInfo" BEGIN BLOCK "040904B0" BEGIN
   VALUE "FileDescription", "Next Room"
   VALUE "ProductName", "Next Room"
-  VALUE "FileVersion", "1.3.0.0"
-  VALUE "ProductVersion", "1.3.0.0"
+  VALUE "FileVersion", "1.4.0.0"
+  VALUE "ProductVersion", "1.4.0.0"
   VALUE "OriginalFilename", "NextRoom.exe"
  END END
  BLOCK "VarFileInfo" BEGIN VALUE "Translation", 0x409, 1200 END

@@ -11,7 +11,7 @@
 
 // ---- What macOS lets this app do.
 
-int nrhMay(void) { return (CGPreflightScreenCaptureAccess() ? 1 : 0) | (AXIsProcessTrusted() ? 2 : 0); }
+int nrhMay(void) { return (CGPreflightScreenCaptureAccess() ? 1 : 0) | (AXIsProcessTrusted() && CGPreflightPostEventAccess() ? 2 : 0); }
 
 void nrhAskMay(int what) {
 	static BOOL asked[3];

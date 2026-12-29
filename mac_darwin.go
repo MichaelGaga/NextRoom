@@ -5,6 +5,7 @@ package main
 #cgo LDFLAGS: -framework Cocoa -framework Metal -framework QuartzCore -framework AudioToolbox -framework GameController -framework CoreHaptics -mmacosx-version-min=13.0
 #include <stdlib.h>
 #include "mac_darwin.h"
+#include "host_darwin.h"
 */
 import "C"
 
@@ -33,6 +34,9 @@ func main() {
 		switch a {
 		case "--version":
 			fmt.Println(version)
+			return
+		case "--may":
+			fmt.Println(int(C.nrhMay()))
 			return
 		case "--tray":
 			startHidden = true
@@ -449,6 +453,23 @@ func startAgain(app, arg string) error {
 	return c.Start()
 }
 
+// restartApp opens this same app again, the way it is now.
+func (a *macApp) restartApp() {
+	at, err := bundle()
+	if err != nil {
+		return
+	}
+	how := ""
+	if a.away.Load() {
+		how = "--tray"
+	}
+	if err := startAgain(at, how); err != nil {
+		logf("starting again: %v", err)
+		return
+	}
+	a.sh.later(a.sh.quit)
+}
+
 func (a *macApp) startUpdates() {
 	a.upd = &looker{poke: make(chan struct{}, 1), first: lookFirst, every: lookEvery, check: 2 * time.Second,
 		file: func() string { f, _ := optionsFile(); return filepath.Join(filepath.Dir(f), "NextRoom-Mac.zip") },
@@ -511,14 +532,7 @@ func (a *macApp) putIn(r release, file string) error {
 	if err := swapApp(app, at); err != nil {
 		return err
 	}
-	how := ""
-	if a.away.Load() {
-		how = "--tray"
-	}
-	if err := startAgain(at, how); err != nil {
-		return err
-	}
-	a.sh.later(a.sh.quit)
+	a.restartApp()
 	time.Sleep(10 * time.Second)
 	return nil
 }

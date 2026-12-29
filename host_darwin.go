@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -92,6 +93,7 @@ func (h *macHost) start() error {
 		go room.run()
 		go shutOut()
 		go hostShareLoop()
+		go watchMay()
 	})
 	C.nrhAwake(0)
 	go answerCalls(ln, hostDoor(cfg, key, salt, info(id, myName)), hostServe)
@@ -114,8 +116,32 @@ func (h *macHost) stop() {
 }
 
 func (h *macHost) may() (screen, input bool) {
-	m := C.nrhMay()
+	m := int(C.nrhMay()) | int(hostMay.Load())
 	return m&1 != 0, m&2 != 0
+}
+
+// hostMay is what macOS allows by now. This running copy doesn't get to know, and what it
+// may do doesn't change either, so a second copy asks and then this one starts again.
+var hostMay atomic.Int32
+
+func watchMay() {
+	began := int(C.nrhMay())
+	me, err := os.Executable()
+	for err == nil && began != 3 {
+		time.Sleep(1500 * time.Millisecond)
+		out, err := exec.Command(me, "--may").Output()
+		m, bad := strconv.Atoi(strings.TrimSpace(string(out)))
+		if err != nil || bad != nil {
+			continue
+		}
+		hostMay.Store(int32(m))
+		if m&^began == 0 || m != 3 && len(everyone()) == 0 { // the other one is likely to follow
+			continue
+		}
+		logf("allowed now: %d, was %d, so starting again", m, began)
+		mac.restartApp()
+		return
+	}
 }
 
 func (h *macHost) askMay(screen bool) {
