@@ -1,6 +1,7 @@
 #include <stdint.h>
 void nrRun(void);
 void nrLater(int id);
+void nrSize(int *w, int *h);
 void nrScene(const void *json, int n);
 void nrPicture(int slot, int w, int h, const void *px, int x, int y, int rw, int rh);
 char *nrValue(int id);

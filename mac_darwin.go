@@ -9,7 +9,6 @@ package main
 import "C"
 
 import (
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -63,6 +62,9 @@ func goReady() {
 	go tidyUp(os.TempDir())
 	mac = newMacApp(macShell{})
 	mac.host = newMacHost()
+	var w, h C.int
+	C.nrSize(&w, &h) // it can open at the size it had last time
+	mac.W, mac.H = int(w), int(h)
 	mac.hidden = startHidden
 	mac.begin()
 	if !startHidden {
@@ -367,8 +369,6 @@ func playMac(fill func([]int16), stop <-chan struct{}) error {
 	C.nrSoundStop()
 	return nil
 }
-
-var _ = binary.LittleEndian
 
 // ---- Where the app lives, and new versions of it.
 

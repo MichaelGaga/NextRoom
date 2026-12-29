@@ -22,7 +22,7 @@ func TestDemoHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := "127.0.0.1:47850"
+	addr := "127.0.0.1"
 	d := newDevice(addr, string(pw))
 	var mu sync.Mutex
 	var notes []string

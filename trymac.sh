@@ -11,8 +11,9 @@ rm -f out/Try.app/Contents/MacOS/NextRoom; go build -tags try -o out/Try.app/Con
 codesign --force --sign - --identifier com.michaelgaga.nextroom --requirements '=designated => identifier "com.michaelgaga.nextroom"' out/Try.app
 sleep 4
 rm -rf "$HOME/Library/Application Support/Next Room"
-open -n --env NRT_STAY=1 --env "NRT_SCRIPT=$PWD/trymac.txt" --env "NRT_AT=$PWD" --stdout "$PWD/shots/app.txt" --stderr "$PWD/shots/app.txt" out/Try.app
-sleep 2; A=$(pgrep -f Try.app/Contents/MacOS/NextRoom)
+# started from here, so its pictures of the screen show the windows too
+NRT_STAY=1 NRT_SCRIPT=$PWD/trymac.txt NRT_AT=$PWD out/Try.app/Contents/MacOS/NextRoom > shots/app.txt 2>&1 &
+A=$!
 for i in $(seq 100); do sleep 1; grep -q "script: say end" shots/app.txt && break; kill -0 $A 2>/dev/null || break; done
 ps -o rss=,%cpu= -p $A
 kill $A; cat shots/app.txt | cut -c1-2000 | head -150; tail -20 shots/demo.txt; cp demo/log.txt shots/ 2>/dev/null; cat demo/log.txt | tail -60

@@ -531,6 +531,11 @@ void nrRun(void) {
 
 void nrLater(int n) { dispatch_async(dispatch_get_main_queue(), ^{ goDo(n); }); }
 
+void nrSize(int *w, int *h) {
+	*w = (int)back.bounds.size.width;
+	*h = (int)back.bounds.size.height;
+}
+
 void nrScene(const void *json, int n) {
 	NSDictionary *s = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:json length:n] options:0 error:nil];
 	if (s) [back show:s];
