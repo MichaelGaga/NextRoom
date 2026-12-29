@@ -4,6 +4,7 @@ package main
 
 /*
 void nrTry(int what, int a, int b, int c, const char *s);
+int nrTryPost(void);
 */
 import "C"
 
@@ -78,6 +79,11 @@ func init() {
 			case "say":
 				macShell{}.later(func() {
 					fmt.Println("script:", l, "| page", mac.page, "| copied", len(macShell{}.read().clip), macShell{}.read().files, "| big", mac.big != nil, "| front", macShell{}.front())
+				})
+			case "may":
+				macShell{}.later(func() {
+					l, u := mac.host.may()
+					fmt.Println("script: may look", l, "use", u, "post", C.nrTryPost() != 0, "at", time.Now().Format("15:04:05"))
 				})
 			case "password":
 				macShell{}.later(func() { os.WriteFile(f[1], []byte(mac.pw), 0o600) })
