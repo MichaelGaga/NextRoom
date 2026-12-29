@@ -1,0 +1,28 @@
+// A window that says what it's clicked with.
+#import <Cocoa/Cocoa.h>
+@interface V : NSView @end
+@implementation V
+- (BOOL)isFlipped { return YES; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)e { return NO; }
+- (void)say:(NSEvent *)e as:(const char *)n { NSPoint p = [self convertPoint:e.locationInWindow fromView:nil]; printf("  %s at %.0f,%.0f count %ld delta %.0f,%.0f flags %lx\n", n, p.x, p.y, (long)e.clickCount, e.deltaX, e.deltaY, (unsigned long)e.modifierFlags & 0xffff0000); }
+- (void)mouseDown:(NSEvent *)e { [self say:e as:"down"]; }
+- (void)mouseUp:(NSEvent *)e { [self say:e as:"up"]; }
+- (void)mouseDragged:(NSEvent *)e { [self say:e as:"DRAG"]; }
+- (void)rightMouseDown:(NSEvent *)e { [self say:e as:"right down"]; }
+- (void)rightMouseUp:(NSEvent *)e { [self say:e as:"right up"]; }
+@end
+@interface D : NSObject <NSApplicationDelegate> @end
+@implementation D
+- (void)hit:(NSControl *)c { printf("  ACTION %s\n", [[c isKindOfClass:NSPopUpButton.class] ? [(NSPopUpButton *)c titleOfSelectedItem] : [(NSButton *)c title] UTF8String]); }
+- (void)applicationDidFinishLaunching:(NSNotification *)n {
+	NSRect s = NSScreen.screens[0].frame;
+	NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(100, s.size.height - 500, 600, 400) styleMask:15 backing:NSBackingStoreBuffered defer:NO];
+	w.title = @"Target"; w.releasedWhenClosed = NO;
+	V *v = [[V alloc] initWithFrame:NSMakeRect(0, 0, 600, 400)]; w.contentView = v;
+	NSButton *b = [NSButton buttonWithTitle:@"Button" target:self action:@selector(hit:)]; b.frame = NSMakeRect(20, 20, 160, 40); [v addSubview:b];
+	NSButton *c = [NSButton checkboxWithTitle:@"Tick" target:self action:@selector(hit:)]; c.frame = NSMakeRect(20, 80, 160, 30); [v addSubview:c];
+	NSPopUpButton *p = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(20, 130, 160, 30) pullsDown:NO]; [p addItemsWithTitles:@[@"One", @"Two", @"Three"]]; p.target = self; p.action = @selector(hit:); [v addSubview:p];
+	[w makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES];
+}
+@end
+int main(void) { setvbuf(stdout, NULL, _IONBF, 0); @autoreleasepool { [NSApplication sharedApplication]; D *d = [D new]; NSApp.delegate = d; [NSApp setActivationPolicy:0]; [NSApp run]; } }

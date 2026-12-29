@@ -97,7 +97,9 @@ func init() {
 				C.nrhButton(0, 1)
 				C.nrhButton(0, 0)
 			case "where":
-				macShell{}.later(func() { fmt.Println("script:", l, taken(C.nrTryWhere()), "bar", mac.bar, "full", mac.full, mac.W, mac.H) })
+				macShell{}.later(func() {
+					fmt.Println("script:", l, taken(C.nrTryWhere()), "bar", mac.bar, "full", mac.full, mac.W, mac.H)
+				})
 			case "may":
 				macShell{}.later(func() {
 					l, u := mac.host.may()

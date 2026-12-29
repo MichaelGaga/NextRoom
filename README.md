@@ -9,6 +9,7 @@ One app does both sides. Open it on each computer, let the ones you want to reac
 - Files, copy and paste both ways
 - Screen off, Lock, Sleep, Wake, Restart and Shut down
 - Sound
+- Full screen, with every key for the other computer
 - Xbox controllers
 - Your own name for each PC
 - Updates itself
