@@ -11,7 +11,7 @@ wait 1500
 shot shots/10-share.png
 password shots/pw.tmp
 say on
-wait 55000
+wait 80000
 shot shots/11-share-later.png
 say end
 X
@@ -27,7 +27,7 @@ defaults write com.apple.TextEdit NSAutomaticCapitalizationEnabled -bool false
 NRT_STAY=1 NRT_SCRIPT=$PWD/host.txt NRT_AT=$PWD out/Host.app/Contents/MacOS/NextRoom > shots/hostapp.txt 2>&1 &
 A=$!
 for i in $(seq 25); do sleep 1; grep -q "script: say on" shots/hostapp.txt && break; done
-NRT_HOST=$PWD/shots/pw.tmp out/host.test -test.v -test.run TestDemoHost -test.timeout 100s 2>&1 | tail -60
+NRT_HOST=$PWD/shots/pw.tmp out/host.test -test.v -test.run TestDemoHost -test.count 2 -test.timeout 110s 2>&1 | tail -60
 rm -f shots/pw.tmp
 sleep 3; kill $A
 cat shots/hostapp.txt | head -60

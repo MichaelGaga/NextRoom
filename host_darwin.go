@@ -463,12 +463,12 @@ func onMain(f func()) {
 }
 
 func hostShareLoop() {
-	var last uint32
-	first := true
+	var last, coming uint32
+	first, tries := true, 0
 	for {
 		select {
 		case <-sharePoke:
-		case <-time.After(300 * time.Millisecond):
+		case <-time.After(150 * time.Millisecond):
 		}
 		var full []*visit
 		for _, v := range everyone() {
@@ -489,12 +489,22 @@ func hostShareLoop() {
 		}
 		onMain(func() {
 			n := macShell{}.seq()
-			if n == last && !first || n == hostSeq {
+			if first || n == hostSeq { // only what's copied from now on, and not what came from there
 				last, first = n, false
+			}
+			if n == last {
 				return
 			}
-			last, first = n, false
-			tellCopied(macShell{}.read(), func(k byte, b []byte) {
+			if n != coming { // programs copy in a few steps, so give them a moment
+				coming, tries = n, 0
+				return
+			}
+			c := macShell{}.read()
+			if tries++; len(c.files) == 0 && len(c.clip) == 0 && !c.secret && tries < 10 {
+				return
+			}
+			last = n
+			tellCopied(c, func(k byte, b []byte) {
 				for _, v := range full {
 					v.send(k, b)
 				}
