@@ -20,10 +20,8 @@ jobs:
           go-version-file: go.mod
       - run: sw_vers; xcodebuild -version; go vet . && go vet -tags try .
       - run: ./build-mac.sh
-      - if: always()
-        run: bash trymac.sh
-      - if: always()
-        run: bash hosttry.sh
+      - run: bash trymac.sh
+      - run: bash hosttry.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

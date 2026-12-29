@@ -336,8 +336,8 @@ void nrhCaps(void) {
 	io_connect_t c = 0;
 	if (!IOServiceOpen(s, mach_task_self(), kIOHIDParamConnectType, &c)) {
 		bool on = false;
-		IOHIDGetModifierLockState(c, kIOHIDCapsLockState, &on);
-		IOHIDSetModifierLockState(c, kIOHIDCapsLockState, !on);
+		IOHIDGetModifierLockState(c, 1 /* caps lock */, &on);
+		IOHIDSetModifierLockState(c, 1 /* caps lock */, !on);
 		IOServiceClose(c);
 	}
 	IOObjectRelease(s);
