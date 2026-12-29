@@ -14,6 +14,7 @@ make 9.1 srv/download/v9.1/NextRoom-Mac.zip
 make bad srv/download/v9.2/NextRoom-Mac.zip
 say 9.1; cat srv/latest/download/latest.json; L="$HOME/Library/Application Support/Next Room/log.txt"; rm -f "$L"
 (cd srv && python3 -m http.server 8099 > /dev/null 2>&1) & S=$!
+for i in $(seq 60); do curl -sfm 2 http://127.0.0.1:8099/latest/download/latest.json > /dev/null && break; sleep 1; done
 rm -rf "/Applications/Next Room.app"; cp -R out/Host.app "/Applications/Next Room.app"
 export NRT_FROM=http://127.0.0.1:8099
 is() { "/Applications/Next Room.app/Contents/MacOS/NextRoom" --version; }
@@ -23,7 +24,7 @@ for i in $(seq 45); do sleep 1; [ "$(is)" = 9.1 ] && break; done
 sleep 4; echo "after: $(is), old one running: $(kill -0 $P 2>/dev/null && echo yes || echo no), new one: $(pgrep -fl 'Applications/Next Room.app')"
 cat "$L"; cat "$HOME/Library/Application Support/Next Room/options.json"; curl -s http://127.0.0.1:8099/latest/download/latest.json
 pkill -f 'Applications/Next Room.app'; sleep 1
-say 9.2
+echo; ls -la "/Applications/Next Room.app/Contents/MacOS"; rm -rf "/Applications/Next Room.app"; cp -R out/Host.app "/Applications/Next Room.app"; say 9.2
 "/Applications/Next Room.app/Contents/MacOS/NextRoom" --tray & P=$!
 sleep 32; echo "after a broken one: $(is), still running: $(kill -0 $P 2>/dev/null && echo yes || echo no)"; ls /Applications | grep -i next
 cat "$L"; kill $P $S; codesign -d -r- "/Applications/Next Room.app" 2>&1 | tail -1
