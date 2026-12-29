@@ -452,7 +452,7 @@ func startAgain(app, arg string) error {
 func (a *macApp) startUpdates() {
 	a.upd = &looker{poke: make(chan struct{}, 1), first: lookFirst, every: lookEvery, check: 2 * time.Second,
 		file: func() string { f, _ := optionsFile(); return filepath.Join(filepath.Dir(f), "NextRoom-Mac.zip") },
-		skip: func(string) bool { return a.stays.Load() }, log: func(string, ...any) {},
+		skip: func(string) bool { return a.stays.Load() }, log: logf,
 		found: func(r release) { a.sh.later(func() { a.newer = r.Version; a.redo() }) },
 		ready: func() bool {
 			if a.pressed.Load() {

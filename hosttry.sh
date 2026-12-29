@@ -15,7 +15,7 @@ wait 55000
 shot shots/11-share-later.png
 say end
 X
-cp -R "out/Next Room.app" out/Host.app 2>/dev/null || mkdir -p out/Host.app/Contents/MacOS
+rm -rf out/Host.app; cp -R "out/Next Room.app" out/Host.app 2>/dev/null || mkdir -p out/Host.app/Contents/MacOS
 rm -f out/Host.app/Contents/MacOS/NextRoom; go build -tags try -o out/Host.app/Contents/MacOS/NextRoom .
 codesign --force --sign - --identifier com.michaelgaga.nextroom out/Host.app
 go test -c -o out/host.test .
