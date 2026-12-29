@@ -96,13 +96,6 @@ func secret() bool {
 	return false
 }
 
-type copied struct {
-	seq            uint32
-	secret, shared bool
-	files          []string
-	clip           clip
-}
-
 func readClipboard(hwnd uintptr) (c copied, err error) {
 	err = onClipboard(hwnd, func() error {
 		c.seq, c.secret, c.shared = clipSeq(), secret(), hasClip(ours())

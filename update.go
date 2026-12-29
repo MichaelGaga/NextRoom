@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -27,6 +28,7 @@ const (
 type release struct {
 	Version string
 	Sum     string // SHA-256 of NextRoom.exe
+	Mac     string `json:",omitempty"` // and of NextRoom-Mac.zip
 }
 
 var (
@@ -45,13 +47,24 @@ func readRelease(b []byte) (r release, err error) {
 	if err = json.Unmarshal(b, &r); err != nil {
 		return release{}, err
 	}
-	if !goodVersion.MatchString(r.Version) || !goodSum.MatchString(r.Sum) {
+	if !goodVersion.MatchString(r.Version) || !goodSum.MatchString(r.Sum) || r.Mac != "" && !goodSum.MatchString(r.Mac) {
 		return release{}, errors.New("latest.json isn't right")
 	}
 	return r, nil
 }
 
-func (r release) newer() bool { return number(r.Version) > number(version) }
+func (r release) newer() bool {
+	_, sum := r.mine()
+	return sum != "" && number(r.Version) > number(version)
+}
+
+// mine is the file for this kind of computer.
+func (r release) mine() (name, sum string) {
+	if runtime.GOOS == "darwin" {
+		return "NextRoom-Mac.zip", r.Mac
+	}
+	return "NextRoom.exe", r.Sum
+}
 
 // newest asks GitHub which version is the newest.
 func newest() (release, error) {
@@ -78,7 +91,8 @@ func newest() (release, error) {
 
 // get downloads it. The file is only there if it's exactly what the release says.
 func (r release) get(to string) error {
-	return fetch("the update", updateFrom+"/download/v"+r.Version+"/NextRoom.exe", r.Sum, to)
+	name, sum := r.mine()
+	return fetch("the update", updateFrom+"/download/v"+r.Version+"/"+name, sum, to)
 }
 
 // looker finds updates and puts them in at a good moment.

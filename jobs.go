@@ -59,6 +59,9 @@ func (d *device) work() {
 	}
 }
 
+// pasteHere is how files that came here are pasted.
+var pasteHere = "Ctrl+V anywhere on this PC"
+
 var diskSpace func(string) uint64 // set where Windows can be asked
 
 const showFor = 8 * time.Second
@@ -127,7 +130,7 @@ func (d *device) news(now time.Time) (text string, part float64, first, second s
 					return j.name + " " + is + " ready there. Press Ctrl+V on " + d.label() + "." + more, -1, "OK", ""
 				}
 			case fromThere:
-				return j.name + " " + is + " ready. Press Ctrl+V anywhere on this PC." + more, -1, "Open folder", "OK"
+				return j.name + " " + is + " ready. Press " + pasteHere + "." + more, -1, "Open folder", "OK"
 			}
 		}
 	}

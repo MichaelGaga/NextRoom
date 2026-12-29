@@ -2,7 +2,6 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -39,44 +38,6 @@ const (
 	mQuit    = 0x8022 // a newer copy was started: make way
 	mVersion = 0x8023 // which version is this?
 )
-
-// options is what the person ticked, for the app on this PC.
-type options struct {
-	Quits bool // closing the window ends the app instead of leaving it in the tray
-	Told  bool // they've been told where it goes
-	Kept  int  // the version of the copy that starts with Windows
-	Stays bool // no updates
-	Ran   int  // the last version that ran
-}
-
-func optionsFile() (string, error) {
-	f, err := savedFile()
-	return filepath.Join(filepath.Dir(f), "options.json"), err
-}
-
-func loadOptions() (o options) {
-	if f, err := optionsFile(); err == nil {
-		if b, err := os.ReadFile(f); err == nil {
-			json.Unmarshal(b, &o)
-		}
-	}
-	return
-}
-
-func (o options) save() error {
-	f, err := optionsFile()
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
-		return err
-	}
-	b, _ := json.Marshal(o)
-	if err := os.WriteFile(f+".new", b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(f+".new", f)
-}
 
 type notifyIcon struct {
 	Size                uint32
