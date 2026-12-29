@@ -22,6 +22,7 @@ func init() {
 		if err != nil {
 			return
 		}
+		os.Chdir(os.Getenv("NRT_AT"))
 		time.Sleep(3 * time.Second)
 		for _, l := range strings.Split(string(b), "\n") {
 			var w, s string

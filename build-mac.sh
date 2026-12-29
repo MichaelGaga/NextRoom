@@ -6,6 +6,7 @@ version=$(sed -n 's/^var version = "\(.*\)"$/\1/p' client.go)
 app="out/Next Room.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+export MACOSX_DEPLOYMENT_TARGET=13.0
 for arch in arm64 amd64; do
   GOOS=darwin GOARCH=$arch CGO_ENABLED=1 CC="clang -arch ${arch/amd64/x86_64}" go build -trimpath -ldflags "-s -w $NR_LD" -o "out/mac-$arch" .
 done

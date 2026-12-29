@@ -48,7 +48,10 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go vet .
+      - name: Addresses for the pretend PCs
+        run: for a in 0.19 0.21 0.22 0.31 0.32 0.51 7.10 7.11 7.12; do sudo ifconfig lo0 alias 127.0.$a; done
       - name: Test
+        env: {MACOSX_DEPLOYMENT_TARGET: "13.0"}
         run: go test -timeout 8m -skip 'Speed|Demo|Live|AskHost' .
       - name: Build
         run: ./build-mac.sh

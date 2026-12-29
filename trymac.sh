@@ -6,11 +6,13 @@ screencapture -x shots/desktop.png; system_profiler SPDisplaysDataType | grep -i
 for n in "Study PC" "Lounge laptop" "Garage PC"; do sips -z 1080 1920 shots/desktop.png --out "demo/$n.png" > /dev/null; done
 go test -c -o out/demo.test .
 NRT_DEMO=$PWD/demo NRT_THERE= out/demo.test -test.run TestDemo -test.timeout 10m > shots/demo.txt 2>&1 &
-go build -tags try -o out/try .
+cp -R "out/Next Room.app" out/Try.app
+go build -tags try -o out/Try.app/Contents/MacOS/NextRoom .
+codesign --force --sign - --identifier com.michaelgaga.nextroom --requirements '=designated => identifier "com.michaelgaga.nextroom"' out/Try.app
 sleep 4
 rm -rf "$HOME/Library/Application Support/Next Room"
-NRT_STAY=1 NRT_SCRIPT=$PWD/trymac.txt out/try > shots/app.txt 2>&1 &
-A=$!
+open -n --env NRT_STAY=1 --env "NRT_SCRIPT=$PWD/trymac.txt" --env "NRT_AT=$PWD" --stdout "$PWD/shots/app.txt" --stderr "$PWD/shots/app.txt" out/Try.app
+sleep 2; A=$(pgrep -f Try.app/Contents/MacOS/NextRoom)
 for i in $(seq 100); do sleep 1; grep -q "script: say end" shots/app.txt && break; kill -0 $A 2>/dev/null || break; done
 ps -o rss=,%cpu= -p $A
 kill $A; cat shots/app.txt | cut -c1-2000 | head -150; tail -20 shots/demo.txt; cp demo/log.txt shots/ 2>/dev/null; cat demo/log.txt | tail -60
