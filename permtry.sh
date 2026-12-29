@@ -1,13 +1,13 @@
 #!/bin/bash
 # The app opened the way a person opens it, with its own permissions, given while it runs.
 cd "$(dirname "$0")"; mkdir -p shots; csrutil status
-A=out/Hand.app; rm -rf $A; cp -R "out/Next Room.app" $A; rm -f $A/Contents/MacOS/NextRoom
-go build -tags try -o $A/Contents/MacOS/NextRoom .
-codesign --force --sign - --identifier com.michaelgaga.nextroom --requirements '=designated => identifier "com.michaelgaga.nextroom"' $A
+A="/Applications/Next Room.app"; rm -rf "$A"; cp -R "out/Next Room.app" "$A"; rm -f "$A"/Contents/MacOS/NextRoom
+go build -tags try -o "$A"/Contents/MacOS/NextRoom .
+codesign --force --sign - --identifier com.michaelgaga.nextroom --requirements '=designated => identifier "com.michaelgaga.nextroom"' "$A"
 go test -c -o out/hand.test . 2>/dev/null
 rm -rf "$HOME/Library/Application Support/Next Room" shots/pw.tmp
 { echo "wait 500"; echo "press Control this Mac"; echo "wait 800"; echo "press Let this Mac"; echo "wait 1500"; echo "password shots/pw.tmp"; for i in $(seq 60); do echo may; echo "wait 2000"; done; } > hand.txt
-start() { open -n --env NRT_STAY=1 --env "NRT_SCRIPT=$PWD/$1" --env "NRT_AT=$PWD" --stdout "$PWD/shots/hand.txt" --stderr "$PWD/shots/hand.txt" $A; sleep ${2:-9}; }
+start() { open -n --env NRT_STAY=1 --env "NRT_SCRIPT=$PWD/$1" --env "NRT_AT=$PWD" --stdout "$PWD/shots/hand.txt" --stderr "$PWD/shots/hand.txt" "$A"; sleep ${2:-9}; }
 hand() { echo "== $1"; NRT_HOST=$PWD/shots/pw.tmp out/hand.test -test.v -test.run TestDemoHand 2>&1 | grep "asked\|picture\|FAIL\|open"; tail -1 shots/hand.txt; }
 start hand.txt
 hand "nothing allowed"
@@ -17,10 +17,9 @@ give() { sudo sqlite3 "$DB" "INSERT OR REPLACE INTO access (service,client,clien
 sudo sqlite3 "$DB" "select service,client,auth_value from access where client like '%nextroom%'"
 give kTCCServiceAccessibility; give kTCCServiceScreenCapture; sleep 4
 hand "allowed while it runs"
-sudo launchctl kickstart -k system/com.apple.tccd 2>&1 | tail -1; launchctl kickstart -k gui/$(id -u)/com.apple.tccd 2>&1 | tail -1; sleep 4
-hand "allowed while it runs, permissions read again"
-pkill -f Hand.app; sleep 2; { for i in $(seq 20); do echo may; echo "wait 2000"; done; } > hand2.txt
-start hand2.txt 7
-hand "after opening it again"
-pkill -f Hand.app
-cat "$HOME/Library/Application Support/Next Room/log.txt" | tail -8
+sudo launchctl kickstart -k system/com.apple.tccd 2>&1 | tail -1; launchctl kickstart -k gui/$(id -u)/com.apple.tccd 2>&1 | tail -1; 
+P=$(pgrep -f "Next Room.app/Contents"); sleep 12; echo "was $P, now $(pgrep -f 'Next Room.app/Contents')"
+hand "allowed while it runs, nothing else done"
+screencapture -x shots/30-after.png
+cat "$HOME/Library/Application Support/Next Room/log.txt" | tail -12; ls "$HOME/Library/Application Support/Next Room"
+pkill -f "Next Room.app/Contents"

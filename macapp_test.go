@@ -186,6 +186,9 @@ func TestMacApp(t *testing.T) {
 		t.Error("still allowed")
 	}
 	a.press(bBack)
+	if keptPassword() != "" {
+		t.Error("still kept")
+	}
 	a.press(bControl)
 	if p.says("abcd-efgh") || !p.says("Two") {
 		t.Error("shown again")
