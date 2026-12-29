@@ -14,4 +14,6 @@
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NRApp</string>
 <key>NSLocalNetworkUsageDescription</key><string>Next Room finds your PCs and connects to them over your home network.</string>
+<key>NSDesktopFolderUsageDescription</key><string>Files you send from your other computers go on the Desktop.</string>
+<key>NSAppleEventsUsageDescription</key><string>So Restart and Shut down work from your other computers.</string>
 </dict></plist>
