@@ -62,6 +62,7 @@ func goReady() {
 	}
 	go tidyUp(os.TempDir())
 	mac = newMacApp(macShell{})
+	mac.host = newMacHost()
 	mac.hidden = startHidden
 	mac.begin()
 	if !startHidden {
@@ -457,7 +458,7 @@ func (a *macApp) startUpdates() {
 			if a.pressed.Load() {
 				return true
 			}
-			if !a.away.Load() || a.stays.Load() {
+			if !a.away.Load() || a.stays.Load() || len(everyone())+len(filingNow()) > 0 {
 				return false
 			}
 			free := make(chan bool, 1)

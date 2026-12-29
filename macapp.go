@@ -39,6 +39,16 @@ type shell interface {
 	quit()
 }
 
+// controlled is this Mac when others can control it.
+type controlled interface {
+	on() bool
+	set() (string, error) // a new password
+	start() error
+	stop()
+	may() (screen, input bool) // what macOS lets it do
+	askMay(screen bool)
+}
+
 // el is one thing in the window. Colours are 0xRRGGBB.
 type el struct {
 	K          string // fill, text, button, field, check, hit, pic, arrow
@@ -103,7 +113,13 @@ const (
 	bUpdate
 	bQuit
 	bBig
+	bTurnOn
+	bTurnOff
+	bNewPw
+	bMayLook
+	bMayUse
 
+	bRemove = 180
 	bFound  = 200
 	bCard   = 1000
 	bSwitch = 1100
@@ -120,6 +136,8 @@ const (
 
 type macApp struct {
 	sh   shell
+	host controlled
+	pw   string // this Mac's new password, shown this once
 	W, H int
 	page string
 	msg  string
@@ -168,6 +186,11 @@ func (a *macApp) begin() {
 	}
 	for _, d := range a.pcs {
 		go d.run()
+	}
+	if a.opts.Shares {
+		if err := a.host.start(); err != nil {
+			a.sh.notify("This Mac can't be controlled now", err.Error())
+		}
 	}
 	a.away.Store(a.hidden)
 	a.stays.Store(a.opts.Stays)
@@ -361,6 +384,7 @@ func (a *macApp) build() scene {
 	case "wall":
 		b.text("Your PCs", 20, 18, 400, 34, 700, cInk)
 		b.button(bAdd, "Add a PC", W-148, 20, 128, 46)
+		b.button(bControl, "Control this Mac", W-358, 20, 194, 46)
 		for i, d := range a.pcs {
 			a.card(b, i, d)
 		}
@@ -381,6 +405,8 @@ func (a *macApp) build() scene {
 		b.button(bBack, "Back", 430, 236, 110, 52)
 	case "add":
 		a.addPage(b)
+	case "share":
+		a.sharePage(b)
 	case "asking":
 		if a.code == "" {
 			b.line("Asking "+a.asked, 48, 34, W-96, 34, 700, cInk)
@@ -405,6 +431,9 @@ func (a *macApp) addPage(b *builder) {
 		title = "Connect to " + a.editing.label() + " again"
 	}
 	b.text(title, 28, 26, W-56, 34, 700, cInk)
+	if len(a.pcs) == 0 {
+		b.button(bControl, "Control this Mac", W-222, 22, 194, 46)
+	}
 	t, look := "Found on your network", "Look again"
 	if a.looking {
 		t, look = "Looking", "Looking"
@@ -446,6 +475,92 @@ func (a *macApp) addPage(b *builder) {
 	if len(a.pcs) == 0 {
 		a.options(b, a.H-macOptions)
 	}
+}
+
+// sharePage lets other computers control this Mac.
+func (a *macApp) sharePage(b *builder) {
+	W := a.W
+	b.text("Control this Mac", 28, 26, W-300, 34, 700, cInk)
+	b.button(bBack, "Back", W-138, 22, 110, 46)
+	if !a.host.on() {
+		b.text("Your other computers can see this Mac's screen and use it, with nobody here. They need the password, or you press Allow on this Mac once.\n\nThis Mac then stays awake, and Next Room starts by itself when you sign in.", 28, 92, min(W-56, 760), 18, 400, cInk)
+		b.button(bTurnOn, "Let this Mac be controlled", 28, 230, 280, 54)
+		return
+	}
+	l := 440
+	b.fill(28, 92, l-28, 212, cWhite)
+	b.text("On your other computer, open Next Room and pick", 48, 106, l-68, 15, 400, cInk)
+	b.line(myName, 48, 128, l-68, 24, 700, cInk)
+	b.line(strings.Join(addresses(), "  "), 48, 160, l-68, 15, 400, cInk)
+	if a.pw != "" {
+		b.text("Password. Write it down, it's only shown now.", 48, 196, l-68, 15, 400, cInk)
+		b.line(a.pw, 48, 218, l-68, 40, 700, cInk)
+	} else {
+		b.text("Password", 48, 196, l-68, 15, 400, cInk)
+		b.text("It's set. Press New password if you don't have it any more.", 48, 218, l-68, 18, 600, cInk)
+	}
+	b.button(bNewPw, "New password", 28, 320, 190, 50)
+	b.button(bTurnOff, "Turn it off", 234, 320, 160, 50)
+	x := l + 28
+	look, use := a.host.may()
+	b.fill(x, 92, W-x-28, 116, cWhite)
+	for i, m := range []struct {
+		what string
+		ok   bool
+		id   int
+	}{{"See the screen", look, bMayLook}, {"Use the mouse and keyboard", use, bMayUse}} {
+		y := 92 + i*58
+		b.text(m.what, x+20, y+18, 300, 17, 600, cInk)
+		if m.ok {
+			b.text("Allowed", W-28-120, y+18, 110, 17, 600, cInk)
+		} else {
+			b.button(m.id, "Allow", W-28-120, y+8, 100, 42)
+		}
+	}
+	y := 220
+	if !look || !use {
+		b.text("Press Allow, then switch Next Room on in the list that opens. If your Mac says Next Room has to quit and open again, let it.", x, y, W-x-28, 15, 600, cRed)
+		y += 48
+	}
+	list, _ := allowedPCs()
+	if len(list) == 0 {
+		b.text("No computer gets in without the password yet. To allow one, press Ask to be allowed on it, then Allow here.", x, y, W-x-28, 15, 400, cInk)
+		return
+	}
+	b.text("These get in without a password", x, y, W-x-28, 15, 600, cInk)
+	w := (W - x - 28 - 12) / 2
+	for i, p := range list {
+		cx, cy := x+i%2*(w+12), y+26+i/2*44
+		b.fill(cx, cy, w, 38, cWhite)
+		b.line(p.Name, cx+10, cy+9, w-112, 14, 600, cInk)
+		b.button(bRemove+i, "Remove", cx+w-92, cy, 92, 38)
+	}
+}
+
+// watchMay keeps the page right while someone is in System Settings.
+func (a *macApp) watchMay() {
+	if a.page == "share" {
+		a.redo()
+		time.AfterFunc(time.Second, func() { a.sh.later(a.watchMay) })
+	}
+}
+
+func (a *macApp) turnOn() {
+	pw, err := a.host.set()
+	if err == nil {
+		err = a.host.start()
+	}
+	if err != nil {
+		a.tell("It couldn't be turned on: " + err.Error())
+		return
+	}
+	a.pw = pw
+	a.opts.Shares, a.opts.Quits = true, false
+	a.opts.save()
+	if !atLogin() {
+		setAtLogin(true)
+	}
+	a.draw()
 }
 
 func (a *macApp) options(b *builder, y int) {
@@ -656,7 +771,34 @@ func (a *macApp) press(id int) {
 		return
 	}
 	d := a.big
+	if id >= bRemove && id < bRemove+maxAllow {
+		if l, _ := allowedPCs(); id-bRemove < len(l) {
+			disallow(l[id-bRemove].ID)
+		}
+		a.draw()
+		return
+	}
 	switch id {
+	case bControl:
+		a.pw = ""
+		a.show("share")
+		a.watchMay()
+	case bTurnOn:
+		a.turnOn()
+	case bNewPw:
+		a.sh.ask("Make a new password?\n\nThe old one stops working. Computers you've allowed still get in.", "New password", "Cancel", func(ok bool) {
+			if ok {
+				a.host.stop()
+				a.turnOn()
+			}
+		})
+	case bTurnOff:
+		a.host.stop()
+		a.pw, a.opts.Shares = "", false
+		a.opts.save()
+		a.draw()
+	case bMayLook, bMayUse:
+		a.host.askMay(id == bMayLook)
 	case bAdd:
 		a.editing, a.msg, a.addr = nil, "", ""
 		a.search()
@@ -678,8 +820,12 @@ func (a *macApp) press(id int) {
 		}
 		a.show("add")
 	case bBack, bAll:
-		a.msg = ""
-		a.show("wall")
+		a.msg, a.pw = "", ""
+		if len(a.pcs) == 0 {
+			a.show("add")
+		} else {
+			a.show("wall")
+		}
 	case bSaveName, bOwnName:
 		name := a.sh.value(bNewName)
 		if id == bOwnName {
@@ -1349,4 +1495,11 @@ func setAtLogin(on bool) error {
 <key>LimitLoadToSessionType</key><string>Aqua</string>
 </dict></plist>
 `, loginLabel, me)), 0o644)
+}
+
+// hurryUpdate looks for a new version now, because another computer has it.
+func (a *macApp) hurryUpdate() {
+	if a.upd != nil {
+		a.upd.hurry()
+	}
 }

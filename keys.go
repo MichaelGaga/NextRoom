@@ -1,5 +1,7 @@
 package main
 
+import "strings"
+
 // A Mac keyboard's keys and what they are on a Windows one: its key number there, its place
 // on the keyboard, and whether it's one of the extra ones.
 type winKey struct{ vk, scan, ext int }
@@ -25,4 +27,41 @@ var macKeys = map[int]winKey{
 	105: {0x2C, 0x37, 1}, 107: {0x91, 0x46, 0}, 113: {0x13, 0x45, 0}, // F13 to F15 sit where Print Screen, Scroll Lock and Pause are
 	114: {0x2D, 0x52, 1}, 115: {0x24, 0x47, 1}, 116: {0x21, 0x49, 1}, 117: {0x2E, 0x53, 1}, 119: {0x23, 0x4F, 1}, 121: {0x22, 0x51, 1},
 	123: {0x25, 0x4B, 1}, 124: {0x27, 0x4D, 1}, 125: {0x28, 0x50, 1}, 126: {0x26, 0x48, 1},
+}
+
+// toMacKey is the other way round, for a Mac that's being controlled: Ctrl is Command there,
+// the Windows key is Control and Alt is Option.
+func toMacKey(vk, scan int, ext bool) (int, bool) {
+	switch {
+	case vk == 0x5B || vk == 0x5C:
+		return 59, true
+	case vk == 0x10 && scan == 0x36:
+		return 60, true
+	}
+	c, ok := fromWin[[2]int{vk, b2int(ext)}]
+	if !ok {
+		c, ok = fromWin[[2]int{vk, b2int(!ext)}]
+	}
+	return c, ok
+}
+
+func b2int(b bool) int { return int(b2i(b)) }
+
+var fromWin = func() map[[2]int]int {
+	m := map[[2]int]int{}
+	for c, k := range macKeys {
+		at := [2]int{k.vk, k.ext}
+		if old, ok := m[at]; !ok || c < old {
+			m[at] = c
+		}
+	}
+	m[[2]int{0x11, 1}] = 54 // the right Ctrl is the right Command
+	return m
+}()
+
+// wifiCard finds which card is the wireless one in what networksetup says.
+func wifiCard(s string) string {
+	_, s, _ = strings.Cut(s, "Hardware Port: Wi-Fi\n")
+	s, _, _ = strings.Cut(s, "\n")
+	return strings.TrimPrefix(s, "Device: ")
 }

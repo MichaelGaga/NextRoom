@@ -76,6 +76,8 @@ func init() {
 				macShell{}.later(func() {
 					fmt.Println("script:", l, "| page", mac.page, "| copied", len(macShell{}.read().clip), macShell{}.read().files, "| big", mac.big != nil, "| front", macShell{}.front())
 				})
+			case "password":
+				macShell{}.later(func() { os.WriteFile(f[1], []byte(mac.pw), 0o600) })
 			case "copy":
 				macShell{}.later(func() { macShell{}.write(clip{clipText: toWide(strings.TrimPrefix(l, "copy "))}) })
 			case "wait":

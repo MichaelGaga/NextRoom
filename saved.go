@@ -96,6 +96,8 @@ type options struct {
 	Kept  int  // the version of the copy that starts with Windows
 	Stays bool // no updates
 	Ran   int  // the last version that ran
+
+	Shares bool `json:",omitempty"` // others can control this Mac
 }
 
 func optionsFile() (string, error) {

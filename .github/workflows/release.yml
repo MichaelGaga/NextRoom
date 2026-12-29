@@ -40,6 +40,7 @@ jobs:
           path: out/NextRoom.exe
 
   mac:
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:

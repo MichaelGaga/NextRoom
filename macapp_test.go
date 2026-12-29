@@ -79,6 +79,7 @@ func TestMacApp(t *testing.T) {
 	}
 	p := &paper{do: make(chan func(), 9999), typed: map[int]string{}, pics: map[int]int{}, answer: true}
 	a := newMacApp(p)
+	a.host = &paperHost{}
 	until := func(what string, ok func() bool) {
 		t.Helper()
 		for end := time.After(8 * time.Second); len(p.do) > 0 || !ok(); {
@@ -171,11 +172,36 @@ func TestMacApp(t *testing.T) {
 	if atLogin() {
 		t.Error("still starts")
 	}
+	a.press(bControl)
+	a.press(bTurnOn)
+	if !p.says("abcd-efgh") || !p.says("Write it down") || !a.opts.Shares || !atLogin() {
+		t.Error("not turned on", p.shown)
+	}
+	withSettings(func(s *settings) bool {
+		s.Allowed = []pass{{ID: "1", Name: "One"}, {ID: "2", Name: "Two"}}
+		return true
+	})
+	a.press(bRemove)
+	if p.says("One") || !p.says("Two") {
+		t.Error("still allowed")
+	}
+	a.press(bBack)
+	a.press(bControl)
+	if p.says("abcd-efgh") || !p.says("Two") {
+		t.Error("shown again")
+	}
+	a.press(bTurnOff)
+	if a.opts.Shares || !p.says("with nobody here") {
+		t.Error("still on")
+	}
+	a.press(bAtLogin)
+	a.press(bBack)
 	a.close()
 	until("disconnected in the menu bar", func() bool { a.pcs[0].mu.Lock(); defer a.pcs[0].mu.Unlock(); return !p.up && !a.pcs[0].live })
 	a.reopen()
 	until("not connected", func() bool { return p.up && p.says(notConnected) })
-	b := newMacApp(p) // as if started again
+	b := newMacApp(p)
+	b.host = &paperHost{} // as if started again
 	b.begin()
 	until("remembered", func() bool { return p.shown.Page == "wall" && p.says("Fight room") && p.says(notConnected) })
 	b.press(bCard)
@@ -201,3 +227,14 @@ func TestMacApp(t *testing.T) {
 		d.hangUp()
 	}
 }
+
+type paperHost struct{ up bool }
+
+func (h *paperHost) on() bool { return h.up }
+func (h *paperHost) set() (string, error) {
+	return "abcd-efgh", writeSettings(settings{Salt: strings.Repeat("0", 32), Key: strings.Repeat("0", 64)})
+}
+func (h *paperHost) start() error      { h.up = true; return nil }
+func (h *paperHost) stop()             { h.up = false }
+func (h *paperHost) may() (bool, bool) { return true, false }
+func (h *paperHost) askMay(bool)       {}
