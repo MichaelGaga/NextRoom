@@ -103,6 +103,7 @@ func shareDemo(p *pretendPC, dir, n string) {
 	var full *visit
 	p.place = place{desktop: d, temp: dir + "/temp", copied: func(s []string) error { note("clipboard has %q", s); return nil },
 		clip: func(uint32) ([]string, error) { return strings.Split(os.Getenv("NRT_THERE"), "|"), nil }}
+	var at [2]int
 	p.saw = func(v *visit, k byte, b []byte) {
 		switch k {
 		case cView:
@@ -133,6 +134,10 @@ func shareDemo(p *pretendPC, dir, n string) {
 		case cClip:
 			c, err := unpackClip(b)
 			note("got clip %q html %d picture %d %v", strings.ReplaceAll(string(c[clipText]), "\x00", ""), len(c[clipHTML]), len(c[clipDIB]), err)
+		case cMove:
+			at = [2]int{get16(b, 0), get16(b, 1)}
+		case cButton:
+			note("button %d %d at %d,%d of 1000", b[0], b[1], at[0]*1000/65535, at[1]*1000/65535)
 		case cKey:
 			note("key %x %d", get16(b, 0), b[5])
 		}

@@ -80,6 +80,28 @@ func TestDemoClicks(t *testing.T) {
 	exec.Command("osascript", "-e", `tell application "Finder" to activate`).Run()
 	time.Sleep(time.Second)
 	shot("52-finder")
+	b0, err := exec.Command("osascript", "-e", `do shell script "mkdir -p ~/Spot/Inside"
+tell application "Finder"
+	open (path to home folder as text) & "Spot" as alias
+	set w to front Finder window
+	set bounds of w to {700, 300, 1300, 700}
+	set current view of w to icon view
+	set position of item "Inside" of target of w to {200, 120}
+	delay 1
+	return bounds of w
+end tell`).CombinedOutput()
+	t.Log("finder says", string(b0), err)
+	b1, _ := exec.Command("osascript", "-e", `tell application "System Events" to tell process "Finder" to get position of (first UI element of UI element 1 of scroll area 1 of splitter group 1 of front window)`).CombinedOutput()
+	t.Log("the icon is at", string(b1))
+	shot("52-spot")
+	for _, x := range [][2]int{{700 + 200 + 150, 300 + 120 + 52}, {700 + 200, 300 + 120 + 52}} {
+		click(x[0], x[1], 0)
+		click(x[0], x[1], 0)
+		time.Sleep(1200 * time.Millisecond)
+		n, _ := exec.Command("osascript", "-e", `tell application "Finder" to get name of front window`).CombinedOutput()
+		t.Log("after a double click at", x, "the window is", string(n))
+	}
+	shot("52-opened")
 	say("menu bar: File")
 	click(120, 12, 0)
 	time.Sleep(700 * time.Millisecond)

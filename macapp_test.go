@@ -159,6 +159,17 @@ func TestMacApp(t *testing.T) {
 	mu.Lock()
 	keys = nil
 	mu.Unlock()
+	a.key(59, true) // Control and a click
+	a.mouse(100, 200, 0, true)
+	a.mouse(100, 200, 0, false)
+	a.key(59, false)
+	until("a right click", func() bool { mu.Lock(); defer mu.Unlock(); return strings.Count(string(keys), "b") >= 2 })
+	mu.Lock()
+	if w := want(k(0x11, 0x1D, 0), m(100, 200), k(0x11, 0x1D, 1), []byte{cButton, 1, 1}, m(100, 200), []byte{cButton, 1, 0}); string(keys) != w {
+		t.Errorf("%q\n%q", keys, w)
+	}
+	keys = nil
+	mu.Unlock()
 	a.press(bFull)
 	pic := func() (r el) {
 		for _, e := range p.shown.Els {
