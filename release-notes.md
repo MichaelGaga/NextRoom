@@ -1,2 +1,4 @@
-- **Clicking on a Mac you control:** a click is now a plain click. Until now the Mac took each one as a tiny drag, which could spoil clicks on icons and links.
-- **Clicking from a Mac:** Control and a click is now a right click on the other computer, like it is on the Mac itself. Command and a click still picks several things, like Ctrl does on a PC.
+- **The orange bar gets out of the way:** on the computer you control, "... is controlling this PC" shows for a few seconds, then shrinks to a thin line at the edge of the screen.
+- **Stop is still there:** rest the mouse on the line and the whole bar comes back.
+- **Move it:** drag the bar left or right, or down to the bottom of the screen. It stays where you put it.
+- **On a Mac you control:** **Stop** now really ends the connection. Before, the other computer came straight back.

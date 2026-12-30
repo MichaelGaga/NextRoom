@@ -206,6 +206,64 @@ func TestRealSound(t *testing.T) {
 	}
 }
 
+// The orange bar shrinks, comes back, can be dragged and stays where it's let go.
+func TestRealNotice(t *testing.T) {
+	onlyReal(t)
+	os.Setenv("ProgramFiles", t.TempDir())
+	os.MkdirAll(secretDir(), 0o755)
+	v := &visit{}
+	v.named.Store("Study PC")
+	v.full.Store(true)
+	nowMu.Lock()
+	now = append(now, v)
+	nowMu.Unlock()
+	defer func() {
+		nowMu.Lock()
+		now = nil
+		nowMu.Unlock()
+		showPill()
+	}()
+	go pill()
+	W, H := metric(0), metric(1)
+	to := func(x, y int) { mouse(x*65535/W, y*65535/H, 0, 0x8001) }
+	where := func(what string, high, bottom bool) (r rect) {
+		t.Helper()
+		pGetWindowRect.Call(pillWin.hwnd, uintptr(unsafe.Pointer(&r)))
+		t.Log(what, r)
+		if (r.B-r.T > 20) != high || (r.B == int32(H)) != bottom || (r.T == 0) == bottom {
+			t.Error("not as it should be:", what)
+		}
+		return
+	}
+	to(200, 400)
+	time.Sleep(2 * time.Second)
+	where("at first", true, false)
+	time.Sleep(4 * time.Second)
+	where("the line", false, false)
+	to(W/2, 1)
+	time.Sleep(900 * time.Millisecond)
+	r := where("with the mouse on it", true, false)
+	x := int(r.L) + 20
+	to(x, 12)
+	mouse(0, 0, 0, 2)
+	for i := 0; i <= 40; i++ {
+		to(x+i*6, 12+i*15)
+		time.Sleep(15 * time.Millisecond)
+	}
+	mouse(0, 0, 0, 4)
+	time.Sleep(200 * time.Millisecond)
+	r = where("dragged", true, true)
+	to(200, 200)
+	time.Sleep(1500 * time.Millisecond)
+	l := where("the line there", false, true)
+	if d := (l.L+l.R)/2 - (r.L+r.R)/2; d < -2 || d > 2 {
+		t.Error("it moved by", d)
+	}
+	if n := loadNotice(noticeFile()); !n.Low || n.Middle <= 500 {
+		t.Error("not remembered", n)
+	}
+}
+
 // The whole thing on real Windows, with keys pressed the way a program can press them.
 func TestRealFull(t *testing.T) {
 	onlyReal(t)

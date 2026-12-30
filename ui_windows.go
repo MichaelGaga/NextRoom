@@ -177,6 +177,11 @@ type window struct {
 	addrs  []string
 	held   map[int][2]int
 	pilled bool
+	note   notice // when pilled
+
+	dragging bool
+	dragAt   int
+
 	copied time.Time
 
 	pcs      []*device
@@ -524,7 +529,7 @@ func (w *window) layout() {
 		w.put(idAllow, W-s(198), H-s(76), s(170), s(52))
 	}
 	if w.pilled {
-		w.put(idStop, W-s(84), s(5), s(78), H-s(10))
+		w.put(idStop, W-s(68), s(3), s(64), H-s(6))
 	}
 	pInvalidate.Call(w.hwnd, 0, 0)
 }
@@ -583,7 +588,9 @@ func (w *window) paint(dc uintptr, W, H int) {
 	switch {
 	case w.pilled:
 		fill(dc, 0, 0, W, H, orange)
-		w.text(dc, w.msg, s(14), s(9), W-s(104), 15, 700, ink, 0x8020)
+		if w.note.out {
+			w.text(dc, w.msg, s(12), s(6), W-s(90), 14, 700, ink, 0x8020)
+		}
 	case w.page == "ask":
 		question.Lock()
 		name, ip, code := question.name, question.ip, question.code
@@ -1563,6 +1570,9 @@ func (w *window) handle(msg uint32, wp, lp uintptr) (uintptr, bool) {
 			return 0, true
 		}
 	}
+	if w.pilled && w.handleNotice(msg, wp) {
+		return 1, true
+	}
 	inBig := w.page == "big" && w.big != nil
 	switch msg {
 	case 0x0F: // PAINT
@@ -1731,20 +1741,6 @@ func (w *window) handle(msg uint32, wp, lp uintptr) (uintptr, bool) {
 		if inBig {
 			w.give(w.big, false)
 		}
-	case 0x8004: // pill on or off
-		names, full := watchers()
-		if names != "" {
-			w.msg = names + " can see this PC"
-			if full {
-				w.msg = names + " is controlling this PC"
-			}
-			W := metric(0)
-			pSetWindowPos.Call(w.hwnd, ^uintptr(0), uintptr((W-w.s(440))/2), 0, uintptr(w.s(440)), uintptr(w.s(38)), 0x50) // topmost, no activate, show
-			w.layout()
-		} else {
-			pShowWindow.Call(w.hwnd, 0)
-		}
-		return 0, true
 	case 0x100, 0x104, 0x101, 0x105: // keys
 		if w.grabbing() {
 			return 0, true // they came the other way
@@ -1988,11 +1984,11 @@ func openApp(start string) {
 	win.loop()
 }
 
-// pill is the orange bar at the top of the controlled PC, with its Stop button.
+// pill is the orange bar on the controlled PC, with its Stop button.
 func pill() {
 	runtime.LockOSThread()
-	pillWin = makeWindow("Next Room bar", 0x08000088, 0x80000000, 440, 38) // topmost, tool window, no activate; popup
-	pillWin.pilled = true
+	pillWin = makeWindow("Next Room bar", 0x08000088, 0x80000000, 440, noticeHigh) // topmost, tool window, no activate; popup
+	pillWin.pilled, pillWin.note = true, loadNotice(noticeFile())
 	pillWin.button(idStop, "Stop")
 	askWin = makeWindow("Next Room question", 0x08000088, 0x80000000, 560, 368) // the same, so keys can't press it by accident
 	askWin.page = "ask"
