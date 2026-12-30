@@ -180,9 +180,16 @@ func goAllowed(r C.int) {
 
 //export goStopThem
 func goStopThem() {
-	for _, v := range everyone() {
-		v.end()
-	}
+	go func() {
+		room.touched() // the screen back on, if it's black
+		for _, v := range everyone() {
+			v.send(mStop) // or they'd come straight back
+		}
+		time.Sleep(100 * time.Millisecond)
+		for _, v := range everyone() {
+			v.end()
+		}
+	}()
 }
 
 //export goTouched
