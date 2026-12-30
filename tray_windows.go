@@ -72,6 +72,7 @@ type tray struct {
 
 	updates *looker
 	newer   string      // the version that's ready to go in
+	update  string      // what the Update button says
 	away    atomic.Bool // the same as parked, for the one doing the updates
 	stays   atomic.Bool
 	pressed atomic.Bool // they pressed Update
@@ -394,9 +395,10 @@ func (w *window) optionKids() {
 	w.kid(idStart, "BUTTON", "Start with Windows", 0x3, 16, 600)
 	w.kid(idTray, "BUTTON", "Keep running in the tray when I close this", 0x3, 16, 600)
 	w.kid(idFresh, "BUTTON", "Keep it up to date", 0x3, 16, 600)
-	if w.tray.newer != "" {
-		w.button(idUpdate, "Update")
+	if w.tray.update == "" {
+		w.tray.update = updateIdle
 	}
+	w.button(idUpdate, w.tray.update)
 	w.button(idQuit, "Quit")
 	w.tellOptions()
 }

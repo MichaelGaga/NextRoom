@@ -1,4 +1,3 @@
-- **The orange bar gets out of the way:** on the computer you control, "... is controlling this PC" shows for a few seconds, then shrinks to a thin line at the edge of the screen.
-- **Stop is still there:** rest the mouse on the line and the whole bar comes back.
-- **Move it:** drag the bar left or right, or down to the bottom of the screen. It stays where you put it.
-- **On a Mac you control:** **Stop** now really ends the connection. Before, the other computer came straight back.
+- **An Update button that's always there:** it's at the bottom of the window, next to **Quit**, on Windows and on a Mac.
+- **Press it any time:** it looks for a new version right away and puts it in. If you have the newest one, it says so.
+- **It works with "Keep it up to date" off,** so you can choose when each computer updates.

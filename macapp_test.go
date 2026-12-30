@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"image"
 	"os"
 	"strings"
@@ -308,3 +309,48 @@ func (h *paperHost) start() error      { h.up = true; return nil }
 func (h *paperHost) stop()             { h.up = false }
 func (h *paperHost) may() (bool, bool) { return true, false }
 func (h *paperHost) askMay(bool)       {}
+
+func TestMacUpdateButton(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	p := &paper{do: make(chan func(), 100), typed: map[int]string{}, pics: map[int]int{}}
+	a := newMacApp(p)
+	a.host = &paperHost{}
+	a.W, a.H = 1180, 750
+	a.upd = &looker{poke: make(chan struct{}, 1)}
+	run := func() {
+		for len(p.do) > 0 {
+			(<-p.do)()
+		}
+		a.draw()
+	}
+	a.show("add")
+	if !p.says("Update") {
+		t.Fatal("no Update button")
+	}
+	a.press(bUpdate)
+	a.press(bUpdate)
+	if !p.says("Checking") || len(a.upd.poke) != 1 {
+		t.Fatal("doesn't look")
+	}
+	a.lookedForUpdates(nil)
+	run()
+	if len(p.asked) != 1 || !strings.Contains(p.asked[0], "Next Room "+version+", the newest") || p.says("Checking") {
+		t.Fatal(p.asked)
+	}
+	a.lookedForUpdates(nil) // the hourly look says nothing
+	run()
+	a.press(bUpdate)
+	a.lookedForUpdates(errors.New("GitHub said 500"))
+	run()
+	if len(p.asked) != 2 || !strings.Contains(p.asked[1], "GitHub said 500. Wait a bit and press") {
+		t.Fatal(p.asked)
+	}
+	a.press(bUpdate)
+	a.offer(release{Version: "999.1"})
+	run()
+	if !p.says("Updating") || !a.pressed.Load() {
+		t.Fatal("found but not put in")
+	}
+}

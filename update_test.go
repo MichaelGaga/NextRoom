@@ -77,12 +77,14 @@ func TestLooker(t *testing.T) {
 	defer func() { updateFrom = was }()
 	file := t.TempDir() + "/new.exe"
 	ready, skip, found, puts, lines := false, "", 0, 0, 0
+	var why []error
 	l := &looker{poke: make(chan struct{}, 1), first: time.Millisecond, every: 20 * time.Millisecond, check: 5 * time.Millisecond,
 		file:  func() string { return file },
 		skip:  func(v string) bool { mu.Lock(); defer mu.Unlock(); return v == skip },
 		ready: func() bool { mu.Lock(); defer mu.Unlock(); return ready },
 		found: func(release) { mu.Lock(); found++; mu.Unlock() },
 		log:   func(string, ...any) { mu.Lock(); lines++; mu.Unlock() },
+		none:  func(err error) { mu.Lock(); why = append(why, err); mu.Unlock() },
 		put: func(r release, f string) error {
 			b, _ := os.ReadFile(f)
 			mu.Lock()
@@ -119,13 +121,13 @@ func TestLooker(t *testing.T) {
 		mu.Unlock()
 	}
 	time.Sleep(100 * time.Millisecond)
-	is("no release is one line in the log", func() bool { return lines == 1 && found == 0 })
+	is("no release is one line in the log", func() bool { return lines == 1 && found == 0 && len(why) > 1 && why[len(why)-1] != nil })
 	say(version, exe)
-	is("the same version", func() bool { return asked > 2 && found == 0 })
+	is("the same version", func() bool { return asked > 2 && found == 0 && why[len(why)-1] == nil })
 	say("0.1", exe)
 	is("an older version", func() bool { return asked > 2 && found == 0 })
 	say("999.1", []byte("something else"))
-	is("not the file it should be", func() bool { return asked > 2 && found == 0 })
+	is("not the file it should be", func() bool { return asked > 2 && found == 0 && why[len(why)-1] != nil })
 	if _, err := os.Stat(file); err == nil {
 		t.Error("kept a wrong file")
 	}

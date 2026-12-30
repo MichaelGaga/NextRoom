@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"runtime"
 	"strings"
@@ -105,6 +106,7 @@ type looker struct {
 	ready func() bool
 	put   func(r release, file string) error
 	found func(release) // told once the download is there
+	none  func(error)   // told when a look ends with nothing to put in, and why if it failed
 	log   func(string, ...any)
 	first time.Duration
 	every time.Duration
@@ -135,15 +137,18 @@ func (l *looker) run() {
 				said = s
 				l.log("looking for updates: %v", err)
 			}
+			l.none(err)
 			continue
 		}
 		said = ""
 		if !r.newer() || l.skip(r.Version) {
+			l.none(nil)
 			continue
 		}
 		file := l.file()
 		if err := r.get(file); err != nil {
 			l.log("version %s: %v", r.Version, err)
+			l.none(err)
 			continue
 		}
 		l.log("version %s is here", r.Version)
@@ -161,6 +166,25 @@ func (l *looker) run() {
 			l.log("putting in version %s: %v", r.Version, err)
 		}
 	}
+}
+
+// The Update button is always there. It looks for a new version and puts it in.
+const (
+	updateIdle  = "Update"
+	updateLooks = "Checking"
+	updateGoes  = "Updating"
+)
+
+// lookedFor is what to say when pressing Update found nothing to put in.
+func lookedFor(err error) string {
+	if err != nil {
+		why := "Check this computer's internet"
+		if e := (*url.Error)(nil); !errors.As(err, &e) {
+			why = sentence(err.Error()) + ". Wait a bit"
+		}
+		return "Next Room couldn't get updates just now.\n\n" + why + " and press Update again."
+	}
+	return "You're up to date.\n\nThis computer has Next Room " + version + ", the newest version."
 }
 
 // sentence makes a message for the person out of an error.

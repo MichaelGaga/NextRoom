@@ -34,7 +34,7 @@ func tries(v string) int {
 
 var agentUpdates = &looker{poke: make(chan struct{}, 1), first: 2 * time.Minute, every: lookEvery, check: 5 * time.Second,
 	file: updateFile, skip: func(v string) bool { return tries(v) >= 3 }, found: func(release) {}, log: logf,
-	ready: quietHere, put: func(r release, file string) error { return startUpdate(file) }}
+	ready: quietHere, none: func(error) {}, put: func(r release, file string) error { return startUpdate(file) }}
 
 var quietSince time.Time
 
@@ -177,7 +177,15 @@ func (t *tray) startUpdates() {
 	me, _ := os.Executable()
 	go tidyUpdate(me + ".old")
 	t.updates = &looker{poke: make(chan struct{}, 1), first: lookFirst, every: lookEvery, check: 2 * time.Second,
-		file: t.updateFile, skip: func(string) bool { return t.stays.Load() }, log: func(string, ...any) {},
+		file: t.updateFile, skip: func(string) bool { return t.stays.Load() && !t.pressed.Load() }, log: func(string, ...any) {},
+		none: func(err error) {
+			if t.pressed.Swap(false) {
+				t.w.later(func() {
+					t.tellUpdate(updateIdle)
+					messageBox(lookedFor(err), 0x40040)
+				})
+			}
+		},
 		found: func(r release) { t.w.later(func() { t.offer(r.Version) }) },
 		ready: func() bool {
 			if t.pressed.Load() {
@@ -199,7 +207,10 @@ func (t *tray) startUpdates() {
 		put: func(r release, file string) error {
 			err := t.restartAs(file)
 			if t.pressed.Swap(false) && err != nil {
-				t.w.later(func() { messageBox("The update didn't go in: "+strings.TrimSpace(err.Error()), 0x40030) })
+				t.w.later(func() {
+					t.tellUpdate(updateIdle)
+					messageBox("The update didn't go in: "+strings.TrimSpace(err.Error()), 0x40030)
+				})
 			}
 			return err
 		}}
@@ -218,8 +229,35 @@ func (t *tray) all() []*device {
 	}
 }
 
+// tellUpdate changes what the Update button says.
+func (t *tray) tellUpdate(s string) {
+	t.update = s
+	if k := win.kids[idUpdate]; k != 0 {
+		win.labels[idUpdate] = s
+		pInvalidate.Call(k, 0, 0)
+	}
+}
+
+func (t *tray) pressUpdate() {
+	switch {
+	case t.pressed.Swap(true): // already at it
+	case t.updates == nil:
+		t.pressed.Store(false)
+		messageBox(lookedFor(nil), 0x40040)
+	case t.newer != "":
+		t.tellUpdate(updateGoes)
+	default:
+		t.tellUpdate(updateLooks)
+		t.updates.hurry()
+	}
+}
+
 func (t *tray) offer(v string) {
 	t.newer = v
+	if t.pressed.Load() {
+		t.tellUpdate(updateGoes)
+		return
+	}
 	if win.kids[idTray] != 0 { // the pages with the row at the bottom
 		win.show(win.page)
 	}

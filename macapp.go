@@ -168,6 +168,7 @@ type macApp struct {
 	padsHere atomic.Int32
 	hidden   bool
 	newer    string
+	update   string // what the Update button says
 	addr     string // to put in the box when the page opens
 	full     bool   // the big picture covers the whole screen
 	bar      bool   // with the bar for leaving out
@@ -384,7 +385,7 @@ func (b *builder) button(id int, t string, x, y, w, h int) {
 		e.Back = cOrange
 	case bFullName:
 		e.Back, e.Size = cBlue, 14
-	case bAdd, bUpdate, bSaveName, bConnect, bLeave, bAsk, bShareA:
+	case bAdd, bSaveName, bConnect, bLeave, bAsk, bShareA:
 		e.Ink, e.Back = cWhite, cInk
 	}
 	b.Els = append(b.Els, e)
@@ -615,8 +616,13 @@ func (a *macApp) options(b *builder, y int) {
 	b.check(bAtLogin, "Start when I sign in", atLogin(), 20, y+12, 190)
 	b.check(bTray, "Keep running in the menu bar when I close this", !a.opts.Quits, 218, y+12, 384)
 	b.check(bFresh, "Keep it up to date", !a.opts.Stays, 610, y+12, 172)
-	if a.newer != "" {
-		b.button(bUpdate, "Update", a.W-212, y+9, 92, 42)
+	if a.update == "" {
+		a.update = updateIdle
+	}
+	b.button(bUpdate, a.update, a.W-212, y+9, 92, 42)
+	if a.newer != "" { // there's one ready
+		e := &b.Els[len(b.Els)-1]
+		e.Ink, e.Back = cWhite, cInk
 	}
 	b.button(bQuit, "Quit", a.W-112, y+9, 92, 42)
 }
@@ -914,7 +920,7 @@ func (a *macApp) press(id int) {
 		}
 		a.draw()
 	case bUpdate:
-		a.pressed.Store(true)
+		a.pressUpdate()
 	case bQuit:
 		a.leave()
 	}
@@ -1595,4 +1601,42 @@ func (a *macApp) hurryUpdate() {
 	if a.upd != nil {
 		a.upd.hurry()
 	}
+}
+
+// ---- The Update button.
+
+func (a *macApp) pressUpdate() {
+	switch {
+	case a.pressed.Swap(true): // already at it
+	case a.upd == nil:
+		a.pressed.Store(false)
+		a.tell(lookedFor(nil))
+	case a.newer != "":
+		a.update = updateGoes
+	default:
+		a.update = updateLooks
+		a.upd.hurry()
+	}
+	a.draw()
+}
+
+// lookedForUpdates is told when there was nothing to put in.
+func (a *macApp) lookedForUpdates(err error) {
+	if a.pressed.Swap(false) {
+		a.sh.later(func() {
+			a.update = updateIdle
+			a.redo()
+			a.tell(lookedFor(err))
+		})
+	}
+}
+
+func (a *macApp) offer(r release) {
+	a.sh.later(func() {
+		a.newer = r.Version
+		if a.pressed.Load() {
+			a.update = updateGoes
+		}
+		a.redo()
+	})
 }

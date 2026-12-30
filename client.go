@@ -12,7 +12,7 @@ import (
 )
 
 // A push to GitHub that raises this becomes a release, and every PC updates to it.
-var version = "1.7"
+var version = "1.8"
 
 // device is one of the PCs this one controls: its live picture and where things stand.
 type device struct {

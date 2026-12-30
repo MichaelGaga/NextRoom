@@ -478,8 +478,9 @@ func (a *macApp) restartApp() {
 func (a *macApp) startUpdates() {
 	a.upd = &looker{poke: make(chan struct{}, 1), first: lookFirst, every: lookEvery, check: 2 * time.Second,
 		file: func() string { f, _ := optionsFile(); return filepath.Join(filepath.Dir(f), "NextRoom-Mac.zip") },
-		skip: func(string) bool { return a.stays.Load() }, log: logf,
-		found: func(r release) { a.sh.later(func() { a.newer = r.Version; a.redo() }) },
+		skip: func(string) bool { return a.stays.Load() && !a.pressed.Load() }, log: logf,
+		none:  a.lookedForUpdates,
+		found: a.offer,
 		ready: func() bool {
 			if a.pressed.Load() {
 				return true
@@ -505,7 +506,11 @@ func (a *macApp) startUpdates() {
 		put: func(r release, file string) error {
 			err := a.putIn(r, file)
 			if a.pressed.Swap(false) && err != nil {
-				a.sh.later(func() { a.tell("The update didn't go in: " + err.Error()) })
+				a.sh.later(func() {
+					a.update = updateIdle
+					a.redo()
+					a.tell("The update didn't go in: " + err.Error())
+				})
 			}
 			return err
 		}}

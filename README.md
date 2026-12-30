@@ -24,7 +24,7 @@ It only answers computers on the same home network, and everything it sends is e
 
 To control the Mac itself, press **Control this Mac** in it and turn it on. Then press **Allow** for seeing the screen and for using the mouse and keyboard. After a restart, someone has to sign in to the Mac before it can be reached. Controllers can be used from a Mac, not on one.
 
-After that every computer updates itself: the ones you control while nobody is using them, and the one you're using from the tray or menu bar, or with **Update**.
+After that every computer updates itself: the ones you control while nobody is using them, and the one you're using from the tray or menu bar, or when you press **Update** at the bottom of the window.
 
 ## Making a new version
 
