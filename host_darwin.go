@@ -188,18 +188,64 @@ func goStopThem() {
 //export goTouched
 func goTouched() { go room.touched() }
 
+var pill struct {
+	sync.Mutex
+	notice
+}
+
 func showPill() {
 	who, full := watchers()
+	C.nrhAwake(C.int(b2i(full)))
 	switch {
 	case who == "":
-		C.nrhPill(nil)
 	case full:
-		lent(func(p []*C.char) { C.nrhPill(p[0]) }, who+" is controlling this Mac")
+		who += " is controlling this Mac"
 	default:
-		lent(func(p []*C.char) { C.nrhPill(p[0]) }, who+" is watching this Mac")
+		who += " is watching this Mac"
 	}
-	C.nrhAwake(C.int(b2i(full)))
+	pill.Lock()
+	defer pill.Unlock()
+	if pill.file == "" {
+		f, _ := optionsFile()
+		pill.notice = loadNotice(filepath.Join(filepath.Dir(f), "notice.json"))
+	}
+	if !pill.say(who) {
+		return
+	}
+	if who == "" {
+		C.nrhPill(nil)
+		return
+	}
+	lent(func(p []*C.char) { C.nrhPill(p[0]) }, who)
 }
+
+//export goNoticeStep
+func goNoticeStep(over, busy C.int) {
+	pill.Lock()
+	defer pill.Unlock()
+	pill.step(over != 0, busy != 0, time.Now())
+}
+
+//export goNoticeOut
+func goNoticeOut() C.int { pill.Lock(); defer pill.Unlock(); return C.int(b2i(pill.out)) }
+
+//export goNoticePlace
+func goNoticePlace(W, H, w, h C.int, x, y *C.int) {
+	pill.Lock()
+	defer pill.Unlock()
+	a, b := pill.place(int(W), int(H), int(w), int(h))
+	*x, *y = C.int(a), C.int(b)
+}
+
+//export goNoticeDrag
+func goNoticeDrag(W, H, w, x, y C.int) {
+	pill.Lock()
+	defer pill.Unlock()
+	pill.drag(int(W), int(H), int(w), int(x), int(y))
+}
+
+//export goNoticeSave
+func goNoticeSave() { pill.Lock(); defer pill.Unlock(); pill.save() }
 
 func hostServe(l *link, from string) {
 	k, b, err := l.read(256, 6*time.Second)

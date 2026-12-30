@@ -430,28 +430,71 @@ static NSTextField *words(NSString *s, NSRect r, CGFloat size, NSFontWeight w) {
 
 static NSColor *orange(void) { return [NSColor colorWithSRGBRed:1 green:0.541 blue:0.239 alpha:1]; }
 
+// The bar that says who's here, or the line it shrinks to. notice.go decides which and where.
+@interface NRBar : NSView
+@property CGFloat grip; // where along the bar it's being held, or -1
+@property NSButton *stop;
+@end
+@implementation NRBar
+- (BOOL)acceptsFirstMouse:(NSEvent *)e { return YES; }
+- (NSView *)hitTest:(NSPoint)p { NSView *v = [super hitTest:p]; return v == self.stop ? v : v ? self : nil; }
+- (void)mouseDown:(NSEvent *)e { if (!self.stop.hidden) self.grip = NSEvent.mouseLocation.x - self.window.frame.origin.x; }
+- (void)mouseDragged:(NSEvent *)e {
+	if (self.grip < 0) return;
+	NSRect s = NSScreen.screens.firstObject.frame;
+	NSPoint p = NSEvent.mouseLocation;
+	goNoticeDrag(s.size.width, s.size.height, self.window.frame.size.width, p.x - s.origin.x - self.grip, NSMaxY(s) - p.y);
+}
+- (void)mouseUp:(NSEvent *)e { if (self.grip >= 0) { self.grip = -1; goNoticeSave(); } }
+@end
+
 void nrhPill(const char *who) {
 	NSString *s = who ? @(who) : nil;
 	dispatch_async(dispatch_get_main_queue(), ^{
 		static NRNote *p;
-		static NSString *shown;
-		if (s == shown || [s isEqual:shown]) return;
-		shown = s;
+		static NSTimer *watch;
+		[watch invalidate];
+		watch = nil;
 		[p close];
 		p = nil;
 		if (!s) return;
-		CGFloat w = ceil([s sizeWithAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:14 weight:NSFontWeightSemibold]}].width) + 12;
+		CGFloat w = ceil([s sizeWithAttributes:@{NSFontAttributeName: [NSFont systemFontOfSize:13 weight:NSFontWeightSemibold]}].width) + 10;
 		w = fmin(w, 600);
-		NSRect f = NSScreen.screens.firstObject.visibleFrame;
-		p = note(NSMakeRect(NSMidX(f) - (w + 116) / 2, NSMaxY(f) - 44, w + 116, 40), orange());
-		NSTextField *t = words(s, NSMakeRect(16, 10, w, 20), 14, NSFontWeightSemibold);
+		const NSSize whole = NSMakeSize(w + 88, 30), line = NSMakeSize(120, 5);
+		p = note(NSMakeRect(0, 0, whole.width, whole.height), orange());
+		NRBar *b = [[NRBar alloc] initWithFrame:NSMakeRect(0, 0, whole.width, whole.height)];
+		b.grip = -1;
+		p.contentView = b;
+		NSTextField *t = words(s, NSMakeRect(12, 6, w, 18), 13, NSFontWeightSemibold);
 		t.maximumNumberOfLines = 1;
 		t.lineBreakMode = NSLineBreakByTruncatingTail;
-		[p.contentView addSubview:t];
-		NSButton *b = [NSButton buttonWithTitle:@"Stop" target:p action:@selector(stop:)];
-		b.frame = NSMakeRect(w + 28, 5, 76, 30);
-		[p.contentView addSubview:b];
+		[b addSubview:t];
+		b.stop = [NSButton buttonWithTitle:@"Stop" target:p action:@selector(stop:)];
+		b.stop.controlSize = NSControlSizeSmall;
+		b.stop.frame = NSMakeRect(w + 18, 4, 62, 22);
+		[b addSubview:b.stop];
+		NRNote *n = p;
+		void (^put)(void) = ^{
+			NSScreen *on = NSScreen.screens.firstObject;
+			NSRect f = on.frame;
+			CGFloat top = 0; // a camera in the screen would hide it
+			if (@available(macOS 12.0, *)) top = on.safeAreaInsets.top;
+			int out = goNoticeOut();
+			NSSize z = out ? whole : line;
+			int x, y;
+			goNoticePlace(f.size.width, f.size.height, z.width, z.height, &x, &y);
+			if (y == 0) y = top;
+			NSRect r = NSMakeRect(f.origin.x + x, NSMaxY(f) - y - z.height, z.width, z.height);
+			t.hidden = b.stop.hidden = !out;
+			if (!NSEqualRects(n.frame, r)) [n setFrame:r display:YES];
+		};
+		put();
 		[p orderFrontRegardless];
+		watch = [NSTimer timerWithTimeInterval:0.05 repeats:YES block:^(NSTimer *_) {
+			goNoticeStep(NSPointInRect(NSEvent.mouseLocation, NSInsetRect(n.frame, -1, -1)) || b.grip >= 0, NSEvent.pressedMouseButtons != 0);
+			put();
+		}];
+		[NSRunLoop.mainRunLoop addTimer:watch forMode:NSRunLoopCommonModes];
 	});
 }
 
