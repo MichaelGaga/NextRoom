@@ -20,7 +20,7 @@ jobs:
           go-version-file: go.mod
       - run: sw_vers
       - run: ./build-mac.sh
-      - run: bash noticetry.sh
+      - run: bash btntry.sh
       - name: Pictures
         run: |
           cd shots

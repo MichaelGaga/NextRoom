@@ -928,7 +928,7 @@ func (w *window) drawButton(d *drawItem) {
 		h := w.text(d.DC, title, s(36), H/2-s(60), W-s(72), 34, 700, ink, 0)
 		w.text(d.DC, sub, s(36), H/2-s(50)+h, W-s(72), 17, 400, ink, 0)
 	default:
-		solid := d.ID == idAdd || d.ID == idUpdate || d.ID == idSaveName || d.ID == idConnect || d.ID == idDone || d.ID == idAgain || d.ID == idLeave || d.ID == idStop || d.ID == idAsk || d.ID == idAllow || d.ID == idShareA
+		solid := d.ID == idAdd || d.ID == idUpdate && w.tray.newer != "" || d.ID == idSaveName || d.ID == idConnect || d.ID == idDone || d.ID == idAgain || d.ID == idLeave || d.ID == idStop || d.ID == idAsk || d.ID == idAllow || d.ID == idShareA
 		bg := white
 		if d.ID == idUnfull {
 			bg = orange
@@ -1110,9 +1110,7 @@ func (w *window) press(id int) {
 		}
 		w.tellOptions()
 	case idUpdate:
-		w.labels[idUpdate] = "Updating"
-		pInvalidate.Call(w.kids[idUpdate], 0, 0)
-		w.tray.pressed.Store(true)
+		w.tray.pressUpdate()
 	case idQuit:
 		w.tray.quit(true)
 	case idDone:
