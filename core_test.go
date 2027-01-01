@@ -4,6 +4,7 @@ import (
 	"crypto/tls"
 	"io"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -172,4 +173,22 @@ func TestPictureReady(t *testing.T) {
 	if d.pictureReady() {
 		t.Fatal("zero height")
 	}
+}
+
+func TestSideOrder(t *testing.T) {
+	pcs := []*device{{}, {live: true}, {}, {}, {live: true}}
+	check := func(want ...int) {
+		t.Helper()
+		got, _ := sideOrder(pcs, pcs[1])
+		if !slices.Equal(got, want) {
+			t.Fatalf("side order %v, want %v", got, want)
+		}
+	}
+	check(4, 0, 2, 3)
+	pcs[2].live = true
+	check(2, 4, 0, 3)
+	pcs[4].live = false
+	check(2, 0, 3, 4)
+	pcs[2].live = false
+	check(0, 2, 3, 4)
 }

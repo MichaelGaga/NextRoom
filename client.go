@@ -12,7 +12,7 @@ import (
 )
 
 // A push to GitHub that raises this becomes a release, and every PC updates to it.
-var version = "1.10"
+var version = "1.11"
 
 // device is one of the PCs this one controls: its live picture and where things stand.
 type device struct {
@@ -479,6 +479,30 @@ func (d *device) view(full bool) {
 	if !same {
 		d.send(cView, []byte{b2i(full)})
 	}
+}
+
+// sideOrder keeps the original button IDs and saved order within each group.
+// Skip the main device before locking since its caller may already hold its lock.
+func sideOrder(pcs []*device, main *device) ([]int, []bool) {
+	live := make([]bool, len(pcs))
+	order := make([]int, 0, len(pcs))
+	for i, d := range pcs {
+		if d == main {
+			continue
+		}
+		d.mu.Lock()
+		live[i] = d.live
+		d.mu.Unlock()
+		if live[i] {
+			order = append(order, i)
+		}
+	}
+	for i, d := range pcs {
+		if d != main && !live[i] {
+			order = append(order, i)
+		}
+	}
+	return order, live
 }
 
 const notConnected = "Not connected"

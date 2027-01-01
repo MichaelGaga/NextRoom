@@ -185,6 +185,7 @@ type window struct {
 	copied time.Time
 
 	pcs      []*device
+	sideLive []bool
 	big      *device                // the one being controlled
 	bigNow   atomic.Pointer[device] // the same, for the one reading the controllers
 	trying   *device                // just typed in, not yet known to work
@@ -514,14 +515,12 @@ func (w *window) layout() {
 			return right - wd - s(10)
 		}
 		show(idShareA, w.strip2.first, show(idShareB, w.strip2.second, W-s(12)))
-		n := 0
+		order, live := sideOrder(w.pcs, w.big)
+		w.sideLive = live
 		cw := w.strip() - s(20)
 		ch := cw*9/16 + s(28)
-		for i := range w.pcs {
-			if w.kids[idSide+i] != 0 {
-				w.put(idSide+i, W-cw-s(10), w.top()+s(10)+n*(ch+s(10)), cw, ch)
-				n++
-			}
+		for n, i := range order {
+			w.put(idSide+i, W-cw-s(10), w.top()+s(10)+n*(ch+s(10)), cw, ch)
 		}
 	}
 	if w.page == "ask" {
@@ -1498,6 +1497,9 @@ func (w *window) news() {
 				w.oldPtr = ptr
 			}
 		case w.page == "big" && w.kids[idSide+i] != 0:
+			if i >= len(w.sideLive) || w.sideLive[i] != live {
+				w.layout()
+			}
 			pInvalidate.Call(w.kids[idSide+i], 0, 0)
 		}
 	}

@@ -1,2 +1,1 @@
-- **Windows** fixes a crash when a connection update arrives before the first picture. The connection status stays visible while you wait.
-- **Mac** restarts screen capture when the display wakes, so a connection made while the screen was off can recover. The Mac stays locked until you unlock it.
+- **Windows and Mac** now show connected PCs first in the sidebar. Previews move automatically when a PC connects or disconnects. Your main screen and saved PC order stay the same.

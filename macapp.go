@@ -772,18 +772,15 @@ func (a *macApp) bigPage(b *builder) {
 		cw := min(max(((H-macBar-10)/n-38)*16/9, 60), 220)
 		side = cw + 20
 		ch := cw*9/16 + 28
-		k := 0
-		for i, o := range a.pcs {
-			if o == d {
-				continue
-			}
+		order, _ := sideOrder(a.pcs, d)
+		for k, i := range order {
+			o := a.pcs[i]
 			x, y := W-cw-10, macBar+10+k*(ch+10)
 			o.mu.Lock()
 			a.mini(b, o, bSide+i, x, y, cw, ch-28)
 			b.fill(x, y+ch-28, cw, 28, cWhite)
 			b.line(o.label(), x+8, y+ch-23, cw-16, 13, 700, cInk)
 			o.mu.Unlock()
-			k++
 		}
 	}
 	pw, ph := W-side, H-top
