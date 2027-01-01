@@ -35,6 +35,7 @@ static int shotUsers;
 static NSString *shotTrouble;
 static SCStream *stream;
 static BOOL starting;
+static unsigned streamGeneration;
 static CFAbsoluteTime startedAt;
 
 static void openStream(void);
@@ -70,6 +71,11 @@ static void openStream(void);
 	if (!p) return;
 	CVPixelBufferRetain(p);
 	pthread_mutex_lock(&shotLock);
+	if (s != stream) {
+		pthread_mutex_unlock(&shotLock);
+		CVPixelBufferRelease(p);
+		return;
+	}
 	CVPixelBufferRef old = shot;
 	shot = p;
 	shotNo++;
@@ -80,8 +86,10 @@ static void openStream(void);
 }
 - (void)stream:(SCStream *)s didStopWithError:(NSError *)e {
 	pthread_mutex_lock(&shotLock);
-	if (s == stream) stream = nil;
-	shotTrouble = e.localizedDescription;
+	if (s == stream) {
+		stream = nil;
+		shotTrouble = e.localizedDescription;
+	}
 	pthread_mutex_unlock(&shotLock);
 }
 @end
@@ -92,6 +100,7 @@ static dispatch_queue_t takerQueue;
 static void openStream(void) { // with the lock held
 	if (stream || starting || !shotUsers || CFAbsoluteTimeGetCurrent() - startedAt < 1.5) return;
 	starting = YES;
+	unsigned generation = streamGeneration;
 	startedAt = CFAbsoluteTimeGetCurrent();
 	[SCShareableContent getShareableContentExcludingDesktopWindows:NO onScreenWindowsOnly:YES completionHandler:^(SCShareableContent *c, NSError *e) {
 		SCDisplay *d = nil;
@@ -117,6 +126,10 @@ static void openStream(void) { // with the lock held
 			if (![s addStreamOutput:taker type:SCStreamOutputTypeScreen sampleHandlerQueue:takerQueue error:&x] || ![s addStreamOutput:taker type:SCStreamOutputTypeAudio sampleHandlerQueue:takerQueue error:&x]) { e = x; s = nil; }
 		}
 		pthread_mutex_lock(&shotLock);
+		if (generation != streamGeneration) {
+			pthread_mutex_unlock(&shotLock);
+			return;
+		}
 		starting = NO;
 		if (!s || !shotUsers) {
 			if (!s) shotTrouble = e ? e.localizedDescription : @"it has no screen";
@@ -128,14 +141,21 @@ static void openStream(void) { // with the lock held
 		[s startCaptureWithCompletionHandler:^(NSError *e) {
 			if (!e) return;
 			pthread_mutex_lock(&shotLock);
-			if (stream == s) stream = nil;
-			shotTrouble = e.localizedDescription;
+			if (stream == s) {
+				stream = nil;
+				shotTrouble = e.localizedDescription;
+			}
 			pthread_mutex_unlock(&shotLock);
 		}];
 	}];
 }
 
 static void closeStream(void) { // with the lock held
+	streamGeneration++;
+	starting = NO;
+	if (shot) CVPixelBufferRelease(shot);
+	shot = NULL;
+	shotTrouble = nil;
 	SCStream *s = stream;
 	stream = nil;
 	startedAt = 0;
@@ -148,21 +168,21 @@ void nrhShotUse(int on) {
 		taker = [NRScreen new];
 		takerQueue = dispatch_queue_create("screen", DISPATCH_QUEUE_SERIAL);
 		dispatch_async(dispatch_get_main_queue(), ^{
-			[NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidChangeScreenParametersNotification object:nil queue:nil usingBlock:^(NSNotification *n) {
+			// A display can wake without a change in screen geometry. Discard
+			// any pending enumeration made while the display was asleep.
+			void (^refresh)(NSNotification *) = ^(NSNotification *n) {
 				pthread_mutex_lock(&shotLock);
 				closeStream();
 				openStream();
 				pthread_mutex_unlock(&shotLock);
-			}];
+			};
+			[NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidChangeScreenParametersNotification object:nil queue:nil usingBlock:refresh];
+			[NSWorkspace.sharedWorkspace.notificationCenter addObserverForName:NSWorkspaceScreensDidWakeNotification object:nil queue:nil usingBlock:refresh];
 		});
 	}
 	shotUsers += on ? 1 : -1;
 	if (shotUsers) openStream();
-	else {
-		closeStream();
-		if (shot) CVPixelBufferRelease(shot);
-		shot = NULL;
-	}
+	else closeStream();
 	pthread_mutex_unlock(&shotLock);
 }
 

@@ -1,2 +1,2 @@
-- **Move the orange bar on Windows.** Drag the six dots to dock the bar along any edge of the screen. Next Room remembers the position on that PC.
-- **A smaller orange tab** stays visible after the bar shrinks. Hover over it to see who is connected and reach **Stop**.
+- **Windows** fixes a crash when a connection update arrives before the first picture. The connection status stays visible while you wait.
+- **Mac** restarts screen capture when the display wakes, so a connection made while the screen was off can recover. The Mac stays locked until you unlock it.

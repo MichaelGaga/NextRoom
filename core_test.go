@@ -144,3 +144,32 @@ func TestOwnNames(t *testing.T) {
 		t.Error("not saved each time", changed)
 	}
 }
+
+func TestPictureReady(t *testing.T) {
+	d := newDevice("", "")
+	d.live = true
+	if d.pictureReady() {
+		t.Fatal("connected without a frame")
+	}
+	d.pic = canvas{w: 1, h: 1, px: make([]byte, 4)}
+	if d.pictureReady() {
+		t.Fatal("cached picture on reconnect")
+	}
+	d.shown = true
+	if !d.pictureReady() {
+		t.Fatal("first frame not shown")
+	}
+	d.live = false
+	if d.pictureReady() {
+		t.Fatal("disconnected")
+	}
+	d.live = true
+	d.pic.w = 0
+	if d.pictureReady() {
+		t.Fatal("zero width")
+	}
+	d.pic.w, d.pic.h = 1, 0
+	if d.pictureReady() {
+		t.Fatal("zero height")
+	}
+}

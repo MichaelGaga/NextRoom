@@ -771,7 +771,7 @@ func (w *window) paintBig(dc uintptr, W, H int) {
 	}
 	x, y, wd, h := w.view(d.pic.w, d.pic.h)
 	side := w.strip()
-	if d.pic.px == nil || !d.live {
+	if !d.pictureReady() {
 		fill(dc, 0, top, W, H-top, ink)
 		t := "Connecting"
 		if d.why != "" {
@@ -850,7 +850,7 @@ func (w *window) drawMini(it *drawItem, d *device, named bool) {
 	d.mu.Lock()
 	fill(mem, 0, 0, W, H, ink)
 	ph := H - foot
-	if d.live && d.pic.px != nil {
+	if d.pictureReady() {
 		wd, h := W, W*d.pic.h/max(d.pic.w, 1)
 		if h > ph {
 			wd, h = ph*d.pic.w/d.pic.h, ph
@@ -1431,6 +1431,11 @@ func (w *window) news() {
 		}
 		d.mu.Lock()
 		stuck, why, live := d.stuck, d.why, d.live
+		// Status and audio updates can request a one-pixel redraw
+		// before the first frame. Only scale rectangles with a picture.
+		if !d.pictureReady() {
+			r = image.Rectangle{}
+		}
 		pw, ph := d.pic.w, d.pic.h
 		ptr := w.pointerBox(d)
 		d.mu.Unlock()
@@ -1687,7 +1692,7 @@ func (w *window) handle(msg uint32, wp, lp uintptr) (uintptr, bool) {
 			w.big.mu.Lock()
 			x, y, wd, h := w.view(w.big.pic.w, w.big.pic.h)
 			shape := int(w.big.shape)
-			live := w.big.live && w.big.pic.px != nil
+			live := w.big.pictureReady()
 			w.big.mu.Unlock()
 			if live && int(p.X) >= x && int(p.Y) >= y && int(p.X) < x+wd && int(p.Y) < y+h && shape > 0 && shape < len(pointerHandles) {
 				pSetCursor.Call(pointerHandles[shape])
@@ -1856,7 +1861,7 @@ func (w *window) point(msg uint32, x, y int) {
 	d := w.big
 	d.mu.Lock()
 	vx, vy, vw, vh := w.view(d.pic.w, d.pic.h)
-	ready := d.live && d.pic.px != nil && d.shown
+	ready := d.pictureReady()
 	d.mu.Unlock()
 	inside := x >= vx && y >= vy && x < vx+vw && y < vy+vh
 	if !ready {

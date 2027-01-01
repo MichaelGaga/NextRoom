@@ -12,7 +12,7 @@ import (
 )
 
 // A push to GitHub that raises this becomes a release, and every PC updates to it.
-var version = "1.9"
+var version = "1.10"
 
 // device is one of the PCs this one controls: its live picture and where things stand.
 type device struct {
@@ -84,6 +84,11 @@ var myName = "Another PC"
 
 func newDevice(addr, pw string) *device {
 	return &device{Addr: addr, Password: pw, wake: make(chan struct{}, 1), redraw: func(*device, image.Rectangle) {}, changed: func() {}, got: func(byte, []byte) {}}
+}
+
+// pictureReady excludes a previous connection's cached frame. Caller holds d.mu.
+func (d *device) pictureReady() bool {
+	return d.live && d.shown && d.pic.w > 0 && d.pic.h > 0 && len(d.pic.px) > 0
 }
 
 func (d *device) label() string {
