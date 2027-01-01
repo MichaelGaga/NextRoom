@@ -1,3 +1,2 @@
-- **An Update button that's always there:** it's at the bottom of the window, next to **Quit**, on Windows and on a Mac.
-- **Press it any time:** it looks for a new version right away and puts it in. If you have the newest one, it says so.
-- **It works with "Keep it up to date" off,** so you can choose when each computer updates.
+- **Move the orange bar on Windows.** Drag the six dots to dock the bar along any edge of the screen. Next Room remembers the position on that PC.
+- **A smaller orange tab** stays visible after the bar shrinks. Hover over it to see who is connected and reach **Stop**.
