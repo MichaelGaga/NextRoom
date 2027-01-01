@@ -589,7 +589,12 @@ func (w *window) paint(dc uintptr, W, H int) {
 	case w.pilled:
 		fill(dc, 0, 0, W, H, orange)
 		if w.note.out {
-			w.text(dc, w.msg, s(12), s(6), W-s(90), 14, 700, ink, 0x8020)
+			for _, x := range []int{8, 13} {
+				for _, y := range []int{9, 14, 19} {
+					fill(dc, s(x), s(y), s(2), s(2), ink)
+				}
+			}
+			w.text(dc, w.msg, s(26), s(6), W-s(104), 14, 700, ink, 0x8020)
 		}
 	case w.page == "ask":
 		question.Lock()

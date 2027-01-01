@@ -13,6 +13,8 @@ import (
 type notice struct {
 	Middle int  // along the screen, in thousandths
 	Low    bool // at the bottom
+	Side   int  // Windows: -1 left, 1 right, 0 top or bottom
+	Along  int  // vertical center in thousandths for side docking
 	file   string
 	text   string
 	out    bool // the whole bar, not the line
@@ -51,6 +53,13 @@ func (n *notice) step(over, busy bool, now time.Time) (changed bool) {
 
 // place is where it goes on a screen, from the top left.
 func (n *notice) place(W, H, w, h int) (x, y int) {
+	if n.Side != 0 {
+		if n.Side > 0 {
+			x = max(W-w, 0)
+		}
+		y = min(max(H*min(max(n.Along, 0), 1000)/1000-h/2, 0), max(H-h, 0))
+		return x, y
+	}
 	x = min(max(W*n.Middle/1000-w/2, 0), max(W-w, 0))
 	if n.Low {
 		y = H - h
@@ -60,6 +69,7 @@ func (n *notice) place(W, H, w, h int) (x, y int) {
 
 // drag puts its left edge at x, on whichever edge of the screen the mouse is nearer to.
 func (n *notice) drag(W, H, w, x, mouseY int) {
+	n.Side = 0
 	x = min(max(x, 0), max(W-w, 0))
 	n.Middle, n.Low = (x+w/2)*1000/max(W, 1), mouseY > H/2
 }

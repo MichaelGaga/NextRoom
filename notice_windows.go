@@ -8,8 +8,8 @@ import (
 
 const (
 	noticeHigh = 30
-	lineWide   = 120
-	lineHigh   = 5
+	lineWide   = 64
+	lineHigh   = 8
 )
 
 func noticeFile() string { return filepath.Join(secretDir(), "notice.json") }
@@ -17,6 +17,9 @@ func noticeFile() string { return filepath.Join(secretDir(), "notice.json") }
 // noticeSize is for the whole bar or for the line it shrinks to.
 func (w *window) noticeSize() (wd, h int) {
 	if !w.note.out {
+		if w.note.Side != 0 {
+			return w.s(lineHigh), w.s(lineWide)
+		}
 		return w.s(lineWide), w.s(lineHigh)
 	}
 	dc, _, _ := pGetDC.Call(w.hwnd)
@@ -24,7 +27,7 @@ func (w *window) noticeSize() (wd, h int) {
 	pSelectObject.Call(dc, w.font(14, 700))
 	var r rect
 	pDrawText.Call(dc, u(w.msg), ^uintptr(0), uintptr(unsafe.Pointer(&r)), 0xC20) // one line, only measure
-	return min(int(r.R)+w.s(12+14+64+4), metric(0)), w.s(noticeHigh)
+	return min(int(r.R)+w.s(26+14+64+4), metric(0)), w.s(noticeHigh)
 }
 
 func (w *window) putNotice() {
@@ -109,10 +112,23 @@ func (w *window) handleNotice(msg uint32, wp uintptr) bool {
 
 func (w *window) pull(p point, r rect) {
 	if was := w.note; w.dragging {
-		if w.note.drag(metric(0), metric(1), int(r.R-r.L), int(p.X)-w.dragAt, int(p.Y)); w.note != was {
+		if w.note.dock(metric(0), metric(1), int(r.R-r.L), int(p.X), int(p.Y), w.dragAt); w.note != was {
 			w.putNotice()
 		}
 	}
+}
+
+// Dock to the edge nearest the pointer. Keep the expanded text horizontal.
+func (n *notice) dock(W, H, width, x, y, grab int) {
+	if min(x, W-1-x) >= min(y, H-1-y) {
+		n.drag(W, H, width, x-grab, y)
+		return
+	}
+	n.Side = -1
+	if x >= W/2 {
+		n.Side = 1
+	}
+	n.Along = min(max(y*1000/max(H, 1), 0), 1000)
 }
 
 func (w *window) letGo() {
